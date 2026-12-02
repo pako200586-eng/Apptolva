@@ -25,7 +25,10 @@
       </a>
       <div>
         <h1 class="font-black text-lg leading-tight">Ranking Semanal de Seguridad</h1>
-        <p id="rankingSemanaSubtitulo" class="text-xs text-orange-100">Cargando semana...</p>
+        <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
+          <p id="rankingSemanaSubtitulo" class="text-xs text-orange-100">Cargando semana...</p>
+          <span id="badgeCorteParcial" class="hidden bg-amber-300/25 border border-amber-200/40 text-amber-50 text-[10px] font-bold px-2 py-0.5 rounded-full"></span>
+        </div>
       </div>
     </div>
     <span id="badgeTopResumen" class="bg-white/20 text-white text-[11px] font-bold px-2.5 py-1 rounded-full shrink-0">
@@ -110,6 +113,7 @@
     const tabSencillo = document.getElementById('tabSencillo');
     const filtroBtns = Array.from(document.querySelectorAll('.filtro-btn'));
     const subtitulo = document.getElementById('rankingSemanaSubtitulo');
+    const badgeCorteParcial = document.getElementById('badgeCorteParcial');
     const badgeTopResumen = document.getElementById('badgeTopResumen');
     const tituloTop = document.getElementById('tituloTop');
     const subtituloTop = document.getElementById('subtituloTop');
@@ -117,6 +121,29 @@
     const listaTop = document.getElementById('listaTop');
     const listaUltimos3 = document.getElementById('listaUltimos3');
     const estadoEl = document.getElementById('rankingEstado');
+
+    function rubrosPendientesActuales() {
+      return Array.isArray(rankingData?.rubrosPendientes) ? rankingData.rubrosPendientes : [];
+    }
+
+    function esRubroPendiente(rubro) {
+      return rubrosPendientesActuales().includes(rubro);
+    }
+
+    function textoBadgeCorteParcial() {
+      const pendientes = rubrosPendientesActuales();
+      const faltantes = [];
+      if (pendientes.includes('samsara')) faltantes.push('Alertas');
+      if (pendientes.includes('velocidad')) faltantes.push('Velocidad');
+      if (faltantes.length === 0) return 'Corte parcial';
+      return `Corte parcial (sin ${faltantes.join(' ni ')})`;
+    }
+
+    function mensajeRubroPendiente(rubro) {
+      if (rubro === 'velocidad') return 'Datos de velocidad pendientes de actualización esta semana';
+      if (rubro === 'samsara') return 'Datos de alertas Samsara pendientes de actualización esta semana';
+      return 'Datos de este rubro pendientes de actualización esta semana';
+    }
 
     function el(tag, className, text) {
       const node = document.createElement(tag);
@@ -158,17 +185,19 @@
       const m = op.metricas || {};
       const r = op.rubros || {};
       if (filtroEvento === 'velocidad') {
+        const tieneVel = r.velocidad != null;
         const ev = m.excesosVelocidad ?? 0;
         return {
-          detalle: `${ev} ${ev === 1 ? 'exceso' : 'excesos'} de velocidad`,
-          valorDerecha: `${r.velocidad ?? 0} pts`
+          detalle: tieneVel ? `${ev} ${ev === 1 ? 'exceso' : 'excesos'} de velocidad` : 'Pendiente de actualización',
+          valorDerecha: tieneVel ? `${r.velocidad} pts` : '—'
         };
       }
       if (filtroEvento === 'samsara') {
+        const tieneSam = r.samsara != null;
         const al = m.alertasAplican ?? 0;
         return {
-          detalle: `${al} ${al === 1 ? 'alerta aplicada' : 'alertas aplicadas'}`,
-          valorDerecha: `${r.samsara ?? 0} pts`
+          detalle: tieneSam ? `${al} ${al === 1 ? 'alerta aplicada' : 'alertas aplicadas'}` : 'Pendiente de actualización',
+          valorDerecha: tieneSam ? `${r.samsara} pts` : '—'
         };
       }
       if (filtroEvento === 'bitacoras') {
@@ -184,9 +213,14 @@
           valorDerecha: `${r.checklists ?? 0} pts`
         };
       }
-      const velTxt = r.velocidad !== undefined ? ` · Vel: ${r.velocidad} (${m.excesosVelocidad ?? 0} ev)` : '';
+      const samTxt = r.samsara != null
+        ? `Alertas: ${r.samsara} (${m.alertasAplican ?? 0} ev)`
+        : 'Alertas: —';
+      const velTxt = r.velocidad != null
+        ? ` · Vel: ${r.velocidad} (${m.excesosVelocidad ?? 0} ev)`
+        : (esRubroPendiente('velocidad') ? ' · Vel: —' : '');
       return {
-        detalle: `Alertas: ${r.samsara ?? 0} (${m.alertasAplican ?? 0} ev)${velTxt} · Bit: ${r.bitacoras ?? 0} · Check: ${r.checklists ?? 0}`,
+        detalle: `${samTxt}${velTxt} · Bit: ${r.bitacoras ?? 0} · Check: ${r.checklists ?? 0}`,
         valorDerecha: String(op.total)
       };
     }
@@ -213,7 +247,7 @@
       return fila;
     }
 
-    function renderMiTarjeta(miRegistro, totalOperadores) {
+    function renderMiTarjeta(miRegistro, totalOperadores, { pendiente = false, rubroPendiente = null } = {}) {
       if (!miRegistro) {
         miCard.replaceChildren(
           el('p', 'text-xs text-slate-300 font-bold uppercase tracking-wider', 'Tu posición esta semana'),
@@ -224,37 +258,54 @@
 
       const pesos = rankingData.pesos || {};
       const m = miRegistro.metricas || {};
+      const r = miRegistro.rubros || {};
       const topRow = el('div', 'flex items-center justify-between');
       const left = el('div');
       left.appendChild(el('p', 'text-[11px] text-orange-300 font-bold uppercase tracking-wider', `Tu posición · ${ETIQUETAS_FILTRO[filtroEvento]} (${miRegistro.esquemaEtiqueta})`));
-      const h2 = el('h2', 'text-xl font-black mt-0.5', `#${miRegistro.posicion} `);
-      h2.appendChild(el('span', 'text-sm font-normal text-slate-300', `de ${totalOperadores}`));
-      left.appendChild(h2);
+      if (pendiente) {
+        left.appendChild(el('h2', 'text-base font-black mt-0.5 text-amber-200', 'Pendiente esta semana'));
+      } else {
+        const h2 = el('h2', 'text-xl font-black mt-0.5', `#${miRegistro.posicion} `);
+        h2.appendChild(el('span', 'text-sm font-normal text-slate-300', `de ${totalOperadores}`));
+        left.appendChild(h2);
+      }
       left.appendChild(el('p', 'text-xs text-slate-300 mt-0.5', miRegistro.nombre));
 
       const right = el('div', 'text-right');
       const { valorDerecha } = detallePorFiltro(miRegistro);
-      right.appendChild(el('span', 'text-2xl font-black text-orange-400', valorDerecha));
-      right.appendChild(el('span', 'block text-[10px] text-slate-400', filtroEvento === 'general' ? 'de 100 pts' : ETIQUETAS_FILTRO[filtroEvento]));
+      right.appendChild(el('span', `text-2xl font-black ${pendiente ? 'text-slate-400' : 'text-orange-400'}`, pendiente ? '—' : valorDerecha));
+      const subDerecha = pendiente
+        ? 'Sin actualizar'
+        : filtroEvento === 'general'
+          ? (rankingData.esCorteParcial && rankingData.pesoActivo != null ? `de 100 pts (base ${rankingData.pesoActivo})` : 'de 100 pts')
+          : ETIQUETAS_FILTRO[filtroEvento];
+      right.appendChild(el('span', 'block text-[10px] text-slate-400', subDerecha));
       topRow.append(left, right);
 
-      const tieneVel = miRegistro.rubros?.velocidad !== undefined;
-      const grid = el('div', `grid ${tieneVel ? 'grid-cols-4' : 'grid-cols-3'} gap-2 mt-3 pt-3 border-t border-white/10 text-center text-xs`);
+      const tieneSam = r.samsara != null;
+      const tieneVel = r.velocidad != null;
+      const mostrarVel = tieneVel || esRubroPendiente('velocidad');
+      const grid = el('div', `grid ${mostrarVel ? 'grid-cols-4' : 'grid-cols-3'} gap-2 mt-3 pt-3 border-t border-white/10 text-center text-xs`);
       const items = [
-        ['Alertas', `${miRegistro.rubros.samsara}/${pesos.samsara ?? 20}`, `${m.alertasAplican ?? 0} ev`],
-        ...(tieneVel ? [['Velocidad', `${miRegistro.rubros.velocidad}/${pesos.velocidad ?? 20}`, `${m.excesosVelocidad ?? 0} ev`]] : []),
-        ['Bitácora', `${miRegistro.rubros.bitacoras}/${pesos.bitacoras ?? 35}`, `${m.bitacoras ?? 0}/${m.metaBitacoras ?? '-'}`],
-        ['Checklist', `${miRegistro.rubros.checklists}/${pesos.checklists ?? 25}`, `${m.checklists ?? 0} reg`]
+        ['Alertas', tieneSam ? `${r.samsara}/${pesos.samsara ?? 20}` : '—', tieneSam ? `${m.alertasAplican ?? 0} ev` : 'Pendiente', !tieneSam],
+        ...(mostrarVel ? [['Velocidad', tieneVel ? `${r.velocidad}/${pesos.velocidad ?? 20}` : '—', tieneVel ? `${m.excesosVelocidad ?? 0} ev` : 'Pendiente', !tieneVel]] : []),
+        ['Bitácora', `${r.bitacoras ?? 0}/${pesos.bitacoras ?? 35}`, `${m.bitacoras ?? 0}/${m.metaBitacoras ?? '-'}`, false],
+        ['Checklist', `${r.checklists ?? 0}/${pesos.checklists ?? 25}`, `${m.checklists ?? 0} reg`, false]
       ];
-      for (const [label, val, sub] of items) {
+      for (const [label, val, sub, esNulo] of items) {
         const cell = el('div');
         cell.appendChild(el('span', 'block text-slate-400 text-[10px]', label));
-        cell.appendChild(el('strong', 'block', val));
+        cell.appendChild(el('strong', `block ${esNulo ? 'text-slate-400' : ''}`, val));
         cell.appendChild(el('span', 'block text-slate-400 text-[10px]', sub));
         grid.appendChild(cell);
       }
 
-      miCard.replaceChildren(topRow, grid);
+      if (pendiente) {
+        const aviso = el('p', 'mt-2.5 text-[11px] text-amber-200/90', mensajeRubroPendiente(rubroPendiente || filtroEvento));
+        miCard.replaceChildren(topRow, aviso, grid);
+      } else {
+        miCard.replaceChildren(topRow, grid);
+      }
     }
 
     function renderVista() {
@@ -262,10 +313,23 @@
       if (!rankingData) return;
 
       const segBase = rankingData[categoriaActiva] || { totalOperadores: 0, topLimit: 5, top5: [], ultimos3: [], posiciones: [] };
-      const seg = filtrarSegmentoPorEvento(segBase, filtroEvento);
+      const seg = filtrarSegmentoPorEvento(segBase, filtroEvento, {
+        rubrosPendientes: rubrosPendientesActuales()
+      });
       const topN = seg.topLimit || (seg.totalOperadores <= 8 ? 3 : 5);
       badgeTopResumen.textContent = `Top ${topN} · Últimos 3`;
       tituloTop.replaceChildren(el('i', 'fas fa-trophy mr-2'), document.createTextNode(`Top ${topN} · ${ETIQUETAS_FILTRO[filtroEvento]}`));
+
+      if (seg.pendiente) {
+        const msgPendiente = mensajeRubroPendiente(seg.rubroPendiente || filtroEvento);
+        subtituloTop.textContent = 'Pendiente de actualización';
+        const miRegistroBase = buscarMiRegistro(segBase.posiciones || []);
+        renderMiTarjeta(miRegistroBase, seg.totalOperadores, { pendiente: true, rubroPendiente: seg.rubroPendiente || filtroEvento });
+        listaTop.replaceChildren(el('p', 'p-5 text-xs text-slate-500 text-center font-medium', msgPendiente));
+        listaUltimos3.replaceChildren(el('p', 'p-4 text-xs text-slate-400 text-center', msgPendiente));
+        return;
+      }
+
       subtituloTop.textContent = filtroEvento === 'general' ? 'Mejores calificaciones' : 'Menor incidencia / mayor cumplimiento';
 
       const miRegistro = buscarMiRegistro(seg.posiciones || []);
@@ -309,6 +373,13 @@
         }
         rankingData = snap.data();
         subtitulo.textContent = rankingData.etiquetaSemana || rankingData.semanaId || 'Semana actual';
+        if (rankingData.esCorteParcial === true) {
+          badgeCorteParcial.textContent = textoBadgeCorteParcial();
+          badgeCorteParcial.classList.remove('hidden');
+        } else {
+          badgeCorteParcial.textContent = '';
+          badgeCorteParcial.classList.add('hidden');
+        }
 
         if (buscarMiRegistro(rankingData.sencillo?.posiciones || [])) {
           categoriaActiva = 'sencillo';

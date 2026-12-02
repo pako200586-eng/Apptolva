@@ -410,7 +410,10 @@
 
           <div id="ranking-preview-panel" class="panel-card hidden overflow-hidden rounded-lg">
             <div class="border-b border-orange-100 bg-orange-50 px-4 py-3">
-              <h3 class="font-black text-[#7c2d12]">Vista previa</h3>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="font-black text-[#7c2d12]">Vista previa</h3>
+                <span id="ranking-corte-parcial-badge" class="hidden rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800"></span>
+              </div>
               <p class="text-xs text-slate-500">Desmarca operadores temporalmente por vacaciones, incapacidad o unidad en taller.</p>
             </div>
             <div class="overflow-x-auto">
@@ -1106,6 +1109,11 @@
       $('ranking-publicar').disabled = true;
       $('ranking-preview-panel').classList.add('hidden');
       $('ranking-resumen').classList.add('hidden');
+      const badgeCorte = $('ranking-corte-parcial-badge');
+      if (badgeCorte) {
+        badgeCorte.textContent = '';
+        badgeCorte.classList.add('hidden');
+      }
     }
 
     function empleadoDocumentoRanking(dato, payload) {
@@ -1181,6 +1189,13 @@
       );
     }
 
+    function etiquetaRubrosFaltantesRanking(rubrosPendientes = []) {
+      const nombres = [];
+      if (rubrosPendientes.includes('samsara')) nombres.push('Alertas Samsara');
+      if (rubrosPendientes.includes('velocidad')) nombres.push('Velocidad');
+      return nombres.join(' ni ');
+    }
+
     function recalcularRankingPreview() {
       if (!rankingState.datosSemana) return;
       const configuracion = rankingState.datosSemana.configuracion;
@@ -1194,7 +1209,9 @@
         checklistsPorEmpleado: rankingState.datosSemana.checklistsPorEmpleado,
         bitacorasPorEmpleado: rankingState.datosSemana.bitacorasPorEmpleado,
         pesos: configuracion.pesos,
-        excluidos: excluidosFinales
+        excluidos: excluidosFinales,
+        velocidadCargada: rankingState.datosSemana.velocidadCargada !== false,
+        samsaraCargada: rankingState.datosSemana.samsaraCargada !== false
       };
       rankingState.preview = calcularRankingSemanal(parametros);
       rankingState.datosSemana.rankingSinExcluidosSemana = calcularRankingSemanal({
@@ -1231,6 +1248,17 @@
     function renderRankingPreview() {
       if (!rankingState.preview || !rankingState.datosSemana) return;
       const rankingBase = rankingState.datosSemana.rankingSinExcluidosSemana;
+      const badgeCorte = $('ranking-corte-parcial-badge');
+      if (badgeCorte) {
+        if (rankingState.preview.esCorteParcial) {
+          const faltantes = etiquetaRubrosFaltantesRanking(rankingState.preview.rubrosPendientes);
+          badgeCorte.textContent = `Corte parcial · Sin ${faltantes} (Base ${rankingState.preview.pesoActivo} pts escalada a 100)`;
+          badgeCorte.classList.remove('hidden');
+        } else {
+          badgeCorte.textContent = '';
+          badgeCorte.classList.add('hidden');
+        }
+      }
       const posiciones = [
         ...rankingBase.full.posiciones.map((operador) => ({ ...operador, categoriaEtiqueta: 'Full' })),
         ...rankingBase.sencillo.posiciones.map((operador) => ({ ...operador, categoriaEtiqueta: 'Sencillo' }))
@@ -1243,8 +1271,8 @@
           <td class="px-3 py-2 font-black">#${operador.posicion}</td>
           <td class="px-3 py-2"><strong>${escapeHtml(operador.nombre)}</strong><span class="block text-[10px] text-slate-500">${escapeHtml(operador.noEmpleado)}</span></td>
           <td class="px-3 py-2">${operador.categoriaEtiqueta}<span class="block text-[10px] text-slate-500">${escapeHtml(operador.esquemaEtiqueta)}</span></td>
-          <td class="px-3 py-2 text-right">${operador.rubros.samsara}</td>
-          <td class="px-3 py-2 text-right">${operador.rubros.velocidad ?? 0}</td>
+          <td class="px-3 py-2 text-right">${operador.rubros?.samsara != null ? operador.rubros.samsara : '<span class="text-slate-400">—</span>'}</td>
+          <td class="px-3 py-2 text-right">${operador.rubros?.velocidad != null ? operador.rubros.velocidad : '<span class="text-slate-400">—</span>'}</td>
           <td class="px-3 py-2 text-right">${operador.rubros.bitacoras}</td>
           <td class="px-3 py-2 text-right">${operador.rubros.checklists}</td>
           <td class="px-3 py-2 text-right font-black">${operador.total}</td>
@@ -1280,14 +1308,15 @@
         const semana = validarSemanaRanking();
         const borrador = rankingState.borradorActivo;
         const usaBorrador = !archivo && borrador?.estado === 'en_borrador'
-          && borrador.semanaId === `${semana.inicioTexto}_${semana.finTexto}` && borrador.alertas;
-        if (!archivo && !usaBorrador) {
-          throw new Error('Selecciona el archivo CSV semanal de Alertas Samsara (no hay borrador activo para este rango).');
-        }
+          && borrador.semanaId === `${semana.inicioTexto}_${semana.finTexto}` && Boolean(borrador.alertas);
+        const samsaraCargada = Boolean(archivo || usaBorrador);
+        const velocidadCargada = Boolean(archivoVelocidad);
         const configuracion = configuracionRankingFormulario();
         const samsara = archivo
           ? parsearCsvSamsara(await archivo.text(), window.CATALOGO_OPERADORES || {})
-          : { ...borrador.alertas, sinEmpatar: borrador.alertas.sinEmpatar || [], eventosAplicables: borrador.alertas.eventosAplicables || [] };
+          : usaBorrador
+            ? { ...borrador.alertas, sinEmpatar: borrador.alertas.sinEmpatar || [], eventosAplicables: borrador.alertas.eventosAplicables || [] }
+            : { totalEventos: 0, aplican: 0, noAplican: 0, sinRevisar: 0, sinEmpatar: [], eventosAplicables: [] };
         let velocidad = {
           totalRegistros: 0,
           filtradosFueraDeRango: 0,
@@ -1319,6 +1348,8 @@
           semanaId: `${semana.inicioTexto}_${semana.finTexto}`,
           etiquetaSemana: `${semana.inicio.toLocaleDateString('es-MX')} – ${semana.fin.toLocaleDateString('es-MX')}`,
           configuracion,
+          samsaraCargada,
+          velocidadCargada,
           eventosAplicables: samsara.eventosAplicables,
           eventosVelocidad: velocidad.eventosVelocidad,
           ...actividad,
@@ -1348,11 +1379,14 @@
         const descartadosVelocidad = velocidad.filtradosFueraDeRango || velocidad.sinNombre
           ? ` · ${velocidad.filtradosFueraDeRango || 0} fuera de rango · ${velocidad.sinNombre || 0} sin Nombre Operador`
           : '';
+        const textoSamsara = samsaraCargada
+          ? `${samsara.aplican} alertas aplicables · ${samsara.noAplican} no aplican · ${samsara.sinRevisar} sin revisar${sinEmpatar}`
+          : 'Sin CSV de Alertas Samsara (corte parcial)';
+        const textoVelocidad = velocidadCargada
+          ? `${velocidad.totalRegistros} registros de velocidad${descartadosVelocidad}${sinEmpatarVelocidad}`
+          : 'Sin CSV de Velocidad (corte parcial)';
         $('ranking-preview-estado').textContent =
-          `${rankingState.datosSemana.documentosConsultados} reportes consultados · ` +
-          `${samsara.aplican} alertas aplicables · ${samsara.noAplican} no aplican · ` +
-          `${samsara.sinRevisar} sin revisar${sinEmpatar} · ` +
-          `${velocidad.totalRegistros} registros de velocidad${descartadosVelocidad}${sinEmpatarVelocidad}.`;
+          `${rankingState.datosSemana.documentosConsultados} reportes consultados · ${textoSamsara} · ${textoVelocidad}.`;
       } catch (error) {
         console.error('No se pudo calcular la vista previa del ranking:', error);
         $('ranking-preview-estado').textContent = error.message;
@@ -1380,6 +1414,9 @@
           fin: String(datos.fin ?? ''),
           etiquetaSemana: String(datos.etiquetaSemana ?? ''),
           pesos: rankingState.preview.pesos ?? {},
+          esCorteParcial: Boolean(rankingState.preview.esCorteParcial),
+          pesoActivo: Number(rankingState.preview.pesoActivo ?? 100),
+          rubrosPendientes: Array.isArray(rankingState.preview.rubrosPendientes) ? rankingState.preview.rubrosPendientes : [],
           full: rankingState.preview.full ?? {},
           sencillo: rankingState.preview.sencillo ?? {},
           excluidosSemana: rankingState.excluidosSemana ?? {},

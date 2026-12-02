@@ -327,22 +327,42 @@ export function calcularRankingSemanal({
   checklistsPorEmpleado = {},
   bitacorasPorEmpleado = {},
   excluidos = {},
-  pesos = PESOS_INICIALES
+  pesos = PESOS_INICIALES,
+  velocidadCargada = true,
+  samsaraCargada = true
 }) {
+  const pesoSamsara = Number(pesos.samsara ?? PESOS_INICIALES.samsara);
+  const pesoVelocidad = Number(pesos.velocidad ?? PESOS_INICIALES.velocidad);
+  const pesoBitacoras = Number(pesos.bitacoras ?? PESOS_INICIALES.bitacoras);
+  const pesoChecklists = Number(pesos.checklists ?? PESOS_INICIALES.checklists);
+
+  const rubrosPendientes = [];
+  if (!samsaraCargada) rubrosPendientes.push('samsara');
+  if (!velocidadCargada) rubrosPendientes.push('velocidad');
+  const esCorteParcial = rubrosPendientes.length > 0;
+  const pesoActivo = (samsaraCargada ? pesoSamsara : 0)
+    + (velocidadCargada ? pesoVelocidad : 0)
+    + pesoBitacoras
+    + pesoChecklists;
+
   const descuentoAlertas = {};
   const conteoAlertas = {};
-  for (const ev of eventosAplicables) {
-    if (!ev.noEmpleado) continue;
-    descuentoAlertas[ev.noEmpleado] = (descuentoAlertas[ev.noEmpleado] || 0) + ev.descuento;
-    conteoAlertas[ev.noEmpleado] = (conteoAlertas[ev.noEmpleado] || 0) + 1;
+  if (samsaraCargada) {
+    for (const ev of eventosAplicables) {
+      if (!ev.noEmpleado) continue;
+      descuentoAlertas[ev.noEmpleado] = (descuentoAlertas[ev.noEmpleado] || 0) + ev.descuento;
+      conteoAlertas[ev.noEmpleado] = (conteoAlertas[ev.noEmpleado] || 0) + 1;
+    }
   }
 
   const descuentoVelocidad = {};
   const conteoVelocidad = {};
-  for (const ev of eventosVelocidad) {
-    if (!ev.noEmpleado) continue;
-    descuentoVelocidad[ev.noEmpleado] = (descuentoVelocidad[ev.noEmpleado] || 0) + ev.descuento;
-    conteoVelocidad[ev.noEmpleado] = (conteoVelocidad[ev.noEmpleado] || 0) + (ev.cantidad || 1);
+  if (velocidadCargada) {
+    for (const ev of eventosVelocidad) {
+      if (!ev.noEmpleado) continue;
+      descuentoVelocidad[ev.noEmpleado] = (descuentoVelocidad[ev.noEmpleado] || 0) + ev.descuento;
+      conteoVelocidad[ev.noEmpleado] = (conteoVelocidad[ev.noEmpleado] || 0) + (ev.cantidad || 1);
+    }
   }
 
   const evaluados = { full: [], sencillo: [] };
@@ -357,11 +377,15 @@ export function calcularRankingSemanal({
     const checklists = Number(checklistsPorEmpleado[noEmpleado] || 0);
     const bitacoras = Number(bitacorasPorEmpleado[noEmpleado] || 0);
 
-    const ptsSamsara = Math.max(0, (pesos.samsara ?? 20) - (descuentoAlertas[noEmpleado] || 0));
-    const ptsVelocidad = Math.max(0, (pesos.velocidad ?? 20) - (descuentoVelocidad[noEmpleado] || 0));
+    const ptsSamsara = samsaraCargada
+      ? Math.max(0, pesoSamsara - (descuentoAlertas[noEmpleado] || 0))
+      : null;
+    const ptsVelocidad = velocidadCargada
+      ? Math.max(0, pesoVelocidad - (descuentoVelocidad[noEmpleado] || 0))
+      : null;
 
     const ratioChecklists = Math.min(1, checklists / Math.max(1, esquema.metaChecklistsSemana));
-    const ptsChecklists = Math.round(ratioChecklists * (pesos.checklists ?? 25) * 10) / 10;
+    const ptsChecklists = Math.round(ratioChecklists * pesoChecklists * 10) / 10;
 
     const proporcionTurno = esquema.bitacoraPorTurno / esquema.checklistPorTurno;
     const metaBitacorasReales = checklists > 0
@@ -370,9 +394,12 @@ export function calcularRankingSemanal({
     const ratioBitacoras = checklists === 0 && bitacoras === 0
       ? 0
       : Math.min(1, bitacoras / metaBitacorasReales);
-    const ptsBitacoras = Math.round(ratioBitacoras * (pesos.bitacoras ?? 35) * 10) / 10;
+    const ptsBitacoras = Math.round(ratioBitacoras * pesoBitacoras * 10) / 10;
 
-    const total = Math.round((ptsSamsara + ptsVelocidad + ptsChecklists + ptsBitacoras) * 10) / 10;
+    const puntosObtenidosActivos = (ptsSamsara ?? 0) + (ptsVelocidad ?? 0) + ptsChecklists + ptsBitacoras;
+    const total = esCorteParcial
+      ? (pesoActivo > 0 ? Number(((puntosObtenidosActivos / pesoActivo) * 100).toFixed(1)) : 0)
+      : Math.round(puntosObtenidosActivos * 10) / 10;
 
     evaluados[esquema.categoria].push({
       noEmpleado,
@@ -416,6 +443,9 @@ export function calcularRankingSemanal({
 
   return {
     pesos,
+    esCorteParcial,
+    pesoActivo,
+    rubrosPendientes,
     full: construirSegmento(evaluados.full),
     sencillo: construirSegmento(evaluados.sencillo)
   };
@@ -425,15 +455,36 @@ export function calcularRankingSemanal({
  * Reordena un segmento publicado por un filtro de evento específico sin lecturas extra.
  * filtro: 'general' | 'velocidad' | 'samsara' | 'bitacoras' | 'checklists'
  */
-export function filtrarSegmentoPorEvento(segmento = {}, filtro = 'general') {
+export function filtrarSegmentoPorEvento(segmento = {}, filtro = 'general', { rubrosPendientes = [] } = {}) {
   const posicionesBase = Array.isArray(segmento.posiciones) ? [...segmento.posiciones] : [];
+  const pendientes = Array.isArray(rubrosPendientes) ? rubrosPendientes : [];
+  const rubroEsNull = posicionesBase.length > 0
+    && (filtro === 'velocidad' || filtro === 'samsara')
+    && posicionesBase.every((item) => item.rubros?.[filtro] === null);
+  const esPendiente = filtro !== 'general' && (pendientes.includes(filtro) || rubroEsNull);
+
+  if (esPendiente) {
+    const totalOperadores = segmento.totalOperadores || posicionesBase.length;
+    const topLimit = segmento.topLimit || (totalOperadores <= 8 ? 3 : 5);
+    return {
+      totalOperadores,
+      topLimit,
+      top5: [],
+      ultimos3: [],
+      posiciones: [],
+      pendiente: true,
+      rubroPendiente: filtro
+    };
+  }
+
   if (filtro === 'general' || posicionesBase.length === 0) {
     return {
       totalOperadores: segmento.totalOperadores || posicionesBase.length,
       topLimit: segmento.topLimit || (posicionesBase.length <= 8 ? 3 : 5),
       top5: segmento.top5 || [],
       ultimos3: segmento.ultimos3 || [],
-      posiciones: posicionesBase
+      posiciones: posicionesBase,
+      pendiente: false
     };
   }
 
@@ -475,6 +526,7 @@ export function filtrarSegmentoPorEvento(segmento = {}, filtro = 'general') {
     ultimos3: totalOperadores > topLimit
       ? conPosicion.slice(Math.max(topLimit, totalOperadores - 3))
       : [],
-    posiciones: conPosicion
+    posiciones: conPosicion,
+    pendiente: false
   };
 }

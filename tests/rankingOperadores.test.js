@@ -99,4 +99,103 @@ test('calcularRankingSemanal y filtrarSegmentoPorEvento ordenan por evento indiv
 
   const porAlertas = filtrarSegmentoPorEvento(ranking.full, 'samsara');
   assert.equal(porAlertas.ultimos3[porAlertas.ultimos3.length - 1].noEmpleado, '228196');
+  assert.equal(ranking.esCorteParcial, false);
+  assert.equal(ranking.pesoActivo, 100);
+  assert.deepEqual(ranking.rubrosPendientes, []);
+});
+
+test('calcularRankingSemanal aplica prorrateo dinámico sobre base activa cuando falta CSV de Velocidad', () => {
+  const ranking = calcularRankingSemanal({
+    catalogoOperadores: {
+      '100001': { nombre: 'OPERADOR A' },
+      '100002': { nombre: 'OPERADOR B' }
+    },
+    esquemasPorEmpleado: {
+      '100001': 'full_48h',
+      '100002': 'full_24h'
+    },
+    eventosAplicables: [],
+    eventosVelocidad: [],
+    checklistsPorEmpleado: {
+      '100001': 3, // 3/4 de 20 = 15 pts
+      '100002': 2  // 2/5 de 20 = 8 pts
+    },
+    bitacorasPorEmpleado: {
+      '100001': 2, // meta 2 -> 20 pts
+      '100002': 2  // meta 2 -> 20 pts
+    },
+    pesos: { samsara: 25, velocidad: 35, bitacoras: 20, checklists: 20 },
+    velocidadCargada: false
+  });
+
+  assert.equal(ranking.esCorteParcial, true);
+  assert.equal(ranking.pesoActivo, 65);
+  assert.deepEqual(ranking.rubrosPendientes, ['velocidad']);
+
+  const opA = ranking.full.posiciones.find((op) => op.noEmpleado === '100001');
+  const opB = ranking.full.posiciones.find((op) => op.noEmpleado === '100002');
+
+  assert.equal(opA.rubros.samsara, 25);
+  assert.equal(opA.rubros.bitacoras, 20);
+  assert.equal(opA.rubros.checklists, 15);
+  assert.equal(opA.rubros.velocidad, null);
+  assert.equal(opA.total, 92.3);
+
+  assert.equal(opB.rubros.samsara, 25);
+  assert.equal(opB.rubros.bitacoras, 20);
+  assert.equal(opB.rubros.checklists, 8);
+  assert.equal(opB.rubros.velocidad, null);
+  assert.equal(opB.total, 81.5);
+
+  const filtroVel = filtrarSegmentoPorEvento(ranking.full, 'velocidad', {
+    rubrosPendientes: ranking.rubrosPendientes
+  });
+  assert.equal(filtroVel.pendiente, true);
+  assert.equal(filtroVel.rubroPendiente, 'velocidad');
+  assert.equal(filtroVel.posiciones.length, 0);
+
+  const filtroChk = filtrarSegmentoPorEvento(ranking.full, 'checklists', {
+    rubrosPendientes: ranking.rubrosPendientes
+  });
+  assert.equal(filtroChk.pendiente, false);
+  assert.equal(filtroChk.posiciones[0].noEmpleado, '100001');
+  assert.equal(filtroChk.posiciones[1].noEmpleado, '100002');
+});
+
+test('calcularRankingSemanal aplica prorrateo dinámico cuando falta CSV de Alertas Samsara', () => {
+  const ranking = calcularRankingSemanal({
+    catalogoOperadores: {
+      '100001': { nombre: 'OPERADOR A' },
+      '100002': { nombre: 'OPERADOR B' }
+    },
+    esquemasPorEmpleado: {
+      '100001': 'full_48h',
+      '100002': 'full_48h'
+    },
+    eventosAplicables: [],
+    eventosVelocidad: [{ noEmpleado: '100002', cantidad: 1, descuento: 10 }],
+    checklistsPorEmpleado: { '100001': 4, '100002': 4 },
+    bitacorasPorEmpleado: { '100001': 2, '100002': 2 },
+    pesos: { samsara: 25, velocidad: 35, bitacoras: 20, checklists: 20 },
+    samsaraCargada: false,
+    velocidadCargada: true
+  });
+
+  assert.equal(ranking.esCorteParcial, true);
+  assert.equal(ranking.pesoActivo, 75);
+  assert.deepEqual(ranking.rubrosPendientes, ['samsara']);
+
+  const opA = ranking.full.posiciones.find((op) => op.noEmpleado === '100001');
+  const opB = ranking.full.posiciones.find((op) => op.noEmpleado === '100002');
+
+  assert.equal(opA.rubros.samsara, null);
+  assert.equal(opA.total, 100);
+  assert.equal(opB.rubros.samsara, null);
+  assert.equal(opB.total, 86.7);
+
+  const filtroSam = filtrarSegmentoPorEvento(ranking.full, 'samsara', {
+    rubrosPendientes: ranking.rubrosPendientes
+  });
+  assert.equal(filtroSam.pendiente, true);
+  assert.equal(filtroSam.rubroPendiente, 'samsara');
 });
