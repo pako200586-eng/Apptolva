@@ -199,3 +199,56 @@ test('calcularRankingSemanal aplica prorrateo dinámico cuando falta CSV de Aler
   assert.equal(filtroSam.pendiente, true);
   assert.equal(filtroSam.rubroPendiente, 'samsara');
 });
+
+test('calcularRankingSemanal expone esquemaId, esquemaEtiqueta, metaChecklists y metaBitacoras por operador', () => {
+  const ranking = calcularRankingSemanal({
+    catalogoOperadores: {
+      '100001': { nombre: 'OPERADOR FULL 48H' },
+      '100002': { nombre: 'OPERADOR FULL 24H' },
+      '100003': { nombre: 'OPERADOR SENCILLO 24H' }
+    },
+    esquemasPorEmpleado: {
+      '100001': 'full_48h',
+      '100002': 'full_24h',
+      '100003': 'sencillo_24h'
+    },
+    checklistsPorEmpleado: {
+      '100001': 4,
+      '100002': 4,
+      '100003': 5
+    },
+    bitacorasPorEmpleado: {
+      '100001': 2,
+      '100002': 4,
+      '100003': 5
+    },
+    pesos: { samsara: 25, velocidad: 35, bitacoras: 20, checklists: 20 }
+  });
+
+  const op48 = ranking.full.posiciones.find((op) => op.noEmpleado === '100001');
+  const op24 = ranking.full.posiciones.find((op) => op.noEmpleado === '100002');
+  const opSencillo = ranking.sencillo.posiciones.find((op) => op.noEmpleado === '100003');
+
+  assert.equal(op48.esquemaId, 'full_48h');
+  assert.equal(op48.esquemaEtiqueta, 'Full 48x48 (Zona Larga)');
+  assert.equal(op48.metaChecklists, 4);
+  assert.equal(op48.metricas.metaChecklists, 4);
+  assert.equal(op48.metaBitacoras, 2);
+  assert.equal(op48.metricas.metaBitacoras, 2);
+  assert.equal(op48.rubros.checklists, 20);
+
+  assert.equal(op24.esquemaId, 'full_24h');
+  assert.equal(op24.esquemaEtiqueta, 'Full 24h');
+  assert.equal(op24.metaChecklists, 5);
+  assert.equal(op24.metricas.metaChecklists, 5);
+  assert.equal(op24.metaBitacoras, 4);
+  assert.equal(op24.metricas.metaBitacoras, 4);
+  assert.equal(op24.rubros.checklists, 16);
+
+  assert.equal(opSencillo.esquemaId, 'sencillo_24h');
+  assert.equal(opSencillo.esquemaEtiqueta, 'Articulado Sencillo 24h');
+  assert.equal(opSencillo.metaChecklists, 5);
+  assert.equal(opSencillo.metricas.metaChecklists, 5);
+  assert.equal(opSencillo.metaBitacoras, 5);
+  assert.equal(opSencillo.metricas.metaBitacoras, 5);
+});

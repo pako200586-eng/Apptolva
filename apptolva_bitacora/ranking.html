@@ -87,9 +87,10 @@
       doc, getDoc
     } from './js/firebase-sdk.js';
     import { leerPerfil } from './js/controlSesion.js';
-    import { normalizarTexto, filtrarSegmentoPorEvento } from './js/rankingOperadores.js';
+    import { ESQUEMAS_OPERATIVOS, normalizarTexto, filtrarSegmentoPorEvento } from './js/rankingOperadores.js';
 
-    const app = initializeApp(getFirebaseConfig());
+    const firebaseConfig = getFirebaseConfig();
+    const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
     const db = initializeFirestore(app, {
       localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
@@ -103,11 +104,20 @@
       checklists: 'Checklists Preoperativos'
     };
 
+    const ETIQUETAS_ESQUEMA_CORTAS = {
+      full_48h: 'Full 48x48',
+      full_24h: 'Full 24h',
+      sencillo_24h: 'Sencillo 24h'
+    };
+
+    const ROLES_SUPERVISION = new Set(['admin', 'master', 'lectura', 'supervisor']);
+
     let rankingData = null;
     let categoriaActiva = 'full';
     let filtroEvento = 'general';
     let miNoEmpleado = null;
     let miNombrePerfil = null;
+    let miRol = null;
 
     const tabFull = document.getElementById('tabFull');
     const tabSencillo = document.getElementById('tabSencillo');
@@ -181,15 +191,51 @@
       }
     }
 
+    function esVistaSupervision() {
+      return ROLES_SUPERVISION.has(String(miRol || '').toLowerCase());
+    }
+
+    function metadatosEsquemaOperador(op = {}) {
+      const m = op.metricas || {};
+      const esquemaId = op.esquemaId || op.esquema || '';
+      const esquemaDef = ESQUEMAS_OPERATIVOS[esquemaId] || null;
+
+      let etiquetaCorta = ETIQUETAS_ESQUEMA_CORTAS[esquemaId] || '';
+      if (!etiquetaCorta && typeof op.esquemaEtiqueta === 'string' && op.esquemaEtiqueta.trim()) {
+        etiquetaCorta = op.esquemaEtiqueta
+          .replace(/\s*\([^)]*\)\s*/g, '')
+          .replace(/^Articulado\s+/i, '')
+          .trim();
+      }
+
+      const metaChkRaw = op.metaChecklists ?? m.metaChecklists ?? esquemaDef?.metaChecklistsSemana ?? null;
+      const metaChecklists = metaChkRaw != null && Number.isFinite(Number(metaChkRaw))
+        ? Number(metaChkRaw)
+        : null;
+
+      const metaBitRaw = op.metaBitacoras ?? m.metaBitacoras ?? null;
+      const metaBitacoras = metaBitRaw != null && Number.isFinite(Number(metaBitRaw))
+        ? Number(metaBitRaw)
+        : null;
+
+      return { esquemaId, etiquetaCorta, metaChecklists, metaBitacoras };
+    }
+
     function detallePorFiltro(op) {
       const m = op.metricas || {};
       const r = op.rubros || {};
+      const pesos = rankingData?.pesos || {};
+      const { etiquetaCorta, metaChecklists, metaBitacoras } = metadatosEsquemaOperador(op);
+
       if (filtroEvento === 'velocidad') {
         const tieneVel = r.velocidad != null;
         const ev = m.excesosVelocidad ?? 0;
         return {
           detalle: tieneVel ? `${ev} ${ev === 1 ? 'exceso' : 'excesos'} de velocidad` : 'Pendiente de actualización',
-          valorDerecha: tieneVel ? `${r.velocidad} pts` : '—'
+          valorDerecha: tieneVel ? String(r.velocidad) : '—',
+          pesoDerecha: tieneVel ? Number(pesos.velocidad ?? 20) : null,
+          sufijoDerecha: tieneVel ? 'pts' : '',
+          fraccion: null
         };
       }
       if (filtroEvento === 'samsara') {
@@ -197,20 +243,36 @@
         const al = m.alertasAplican ?? 0;
         return {
           detalle: tieneSam ? `${al} ${al === 1 ? 'alerta aplicada' : 'alertas aplicadas'}` : 'Pendiente de actualización',
-          valorDerecha: tieneSam ? `${r.samsara} pts` : '—'
+          valorDerecha: tieneSam ? String(r.samsara) : '—',
+          pesoDerecha: tieneSam ? Number(pesos.samsara ?? 20) : null,
+          sufijoDerecha: tieneSam ? 'pts' : '',
+          fraccion: null
         };
       }
       if (filtroEvento === 'bitacoras') {
+        const bit = m.bitacoras ?? 0;
+        const base = metaBitacoras != null
+          ? `${bit} / ${metaBitacoras} bitácoras`
+          : `${bit} ${bit === 1 ? 'bitácora entregada' : 'bitácoras entregadas'}`;
         return {
-          detalle: `${m.bitacoras ?? 0} de ${m.metaBitacoras ?? '-'} bitácoras NOM-087`,
-          valorDerecha: `${r.bitacoras ?? 0} pts`
+          detalle: etiquetaCorta ? `${base} · ${etiquetaCorta}` : base,
+          valorDerecha: String(r.bitacoras ?? 0),
+          pesoDerecha: Number(pesos.bitacoras ?? 35),
+          sufijoDerecha: 'pts',
+          fraccion: metaBitacoras != null ? `${bit} / ${metaBitacoras} bitácoras entregadas` : base
         };
       }
       if (filtroEvento === 'checklists') {
         const ch = m.checklists ?? 0;
+        const base = metaChecklists != null
+          ? `${ch} / ${metaChecklists} checklists`
+          : `${ch} ${ch === 1 ? 'checklist entregado' : 'checklists entregados'}`;
         return {
-          detalle: `${ch} ${ch === 1 ? 'checklist entregado' : 'checklists entregados'}`,
-          valorDerecha: `${r.checklists ?? 0} pts`
+          detalle: etiquetaCorta ? `${base} · ${etiquetaCorta}` : base,
+          valorDerecha: String(r.checklists ?? 0),
+          pesoDerecha: Number(pesos.checklists ?? 25),
+          sufijoDerecha: 'pts',
+          fraccion: metaChecklists != null ? `${ch} / ${metaChecklists} checklists entregados` : base
         };
       }
       const samTxt = r.samsara != null
@@ -221,7 +283,10 @@
         : (esRubroPendiente('velocidad') ? ' · Vel: —' : '');
       return {
         detalle: `${samTxt}${velTxt} · Bit: ${r.bitacoras ?? 0} · Check: ${r.checklists ?? 0}`,
-        valorDerecha: String(op.total)
+        valorDerecha: String(op.total),
+        pesoDerecha: null,
+        sufijoDerecha: '',
+        fraccion: null
       };
     }
 
@@ -231,7 +296,7 @@
         ? (op.posicion === 1 ? 'bg-amber-400 text-slate-900' : 'bg-emerald-100 text-emerald-800')
         : 'bg-amber-100 text-amber-900';
 
-      const { detalle, valorDerecha } = detallePorFiltro(op);
+      const { detalle, valorDerecha, pesoDerecha, sufijoDerecha } = detallePorFiltro(op);
 
       const fila = el('div', `p-3.5 flex items-center justify-between gap-3 ${esMio ? 'bg-orange-50' : ''}`);
       const izq = el('div', 'flex items-center gap-3 min-w-0');
@@ -243,12 +308,29 @@
       izq.appendChild(info);
 
       fila.appendChild(izq);
-      fila.appendChild(el('span', 'font-black text-base text-slate-900 shrink-0', valorDerecha));
+      const puntajeEl = el('span', 'font-black text-base text-slate-900 shrink-0 tabular-nums');
+      puntajeEl.appendChild(document.createTextNode(valorDerecha));
+      if (pesoDerecha != null) {
+        puntajeEl.appendChild(el('span', 'font-semibold text-xs text-slate-400', ` / ${pesoDerecha}${sufijoDerecha ? ` ${sufijoDerecha}` : ''}`));
+      } else if (sufijoDerecha) {
+        puntajeEl.appendChild(el('span', 'font-semibold text-xs text-slate-400', ` ${sufijoDerecha}`));
+      }
+      fila.appendChild(puntajeEl);
       return fila;
     }
 
     function renderMiTarjeta(miRegistro, totalOperadores, { pendiente = false, rubroPendiente = null } = {}) {
       if (!miRegistro) {
+        if (esVistaSupervision()) {
+          const etiquetaCategoria = categoriaActiva === 'full' ? 'Full (T3-S2-R4)' : 'Sencillo (T3-S2)';
+          const unidadOperadores = totalOperadores === 1 ? 'operador evaluado' : 'operadores evaluados';
+          miCard.replaceChildren(
+            el('p', 'text-xs text-orange-300 font-bold uppercase tracking-wider', 'Vista de supervisión'),
+            el('p', 'text-sm text-slate-100 font-semibold mt-1', `Vista de supervisión · ${totalOperadores} ${unidadOperadores} en esta categoría`),
+            el('p', 'text-[11px] text-slate-400 mt-0.5', `${etiquetaCategoria} · ${ETIQUETAS_FILTRO[filtroEvento]}`)
+          );
+          return;
+        }
         miCard.replaceChildren(
           el('p', 'text-xs text-slate-300 font-bold uppercase tracking-wider', 'Tu posición esta semana'),
           el('p', 'text-sm text-slate-200 mt-1', 'Sin registro en esta categoría para la semana seleccionada.')
@@ -259,9 +341,15 @@
       const pesos = rankingData.pesos || {};
       const m = miRegistro.metricas || {};
       const r = miRegistro.rubros || {};
-      const topRow = el('div', 'flex items-center justify-between');
+      const { etiquetaCorta, metaChecklists, metaBitacoras } = metadatosEsquemaOperador(miRegistro);
+      const esquemaTitulo = etiquetaCorta || miRegistro.esquemaEtiqueta || '';
+      const topRow = el('div', 'flex items-center justify-between gap-3');
       const left = el('div');
-      left.appendChild(el('p', 'text-[11px] text-orange-300 font-bold uppercase tracking-wider', `Tu posición · ${ETIQUETAS_FILTRO[filtroEvento]} (${miRegistro.esquemaEtiqueta})`));
+      left.appendChild(el(
+        'p',
+        'text-[11px] text-orange-300 font-bold uppercase tracking-wider',
+        `Tu posición · ${ETIQUETAS_FILTRO[filtroEvento]}${esquemaTitulo ? ` (${esquemaTitulo})` : ''}`
+      ));
       if (pendiente) {
         left.appendChild(el('h2', 'text-base font-black mt-0.5 text-amber-200', 'Pendiente esta semana'));
       } else {
@@ -271,9 +359,21 @@
       }
       left.appendChild(el('p', 'text-xs text-slate-300 mt-0.5', miRegistro.nombre));
 
-      const right = el('div', 'text-right');
-      const { valorDerecha } = detallePorFiltro(miRegistro);
-      right.appendChild(el('span', `text-2xl font-black ${pendiente ? 'text-slate-400' : 'text-orange-400'}`, pendiente ? '—' : valorDerecha));
+      const { valorDerecha, pesoDerecha, sufijoDerecha, fraccion } = detallePorFiltro(miRegistro);
+      if (!pendiente && fraccion && (filtroEvento === 'checklists' || filtroEvento === 'bitacoras')) {
+        left.appendChild(el('p', 'text-[11px] text-orange-200/90 font-semibold mt-0.5', fraccion));
+      }
+
+      const right = el('div', 'text-right shrink-0');
+      if (pendiente) {
+        right.appendChild(el('span', 'text-2xl font-black text-slate-400', '—'));
+      } else {
+        const valorEl = el('span', 'text-2xl font-black text-orange-400 tabular-nums', valorDerecha);
+        if (pesoDerecha != null) {
+          valorEl.appendChild(el('span', 'text-xs font-bold text-slate-400', ` / ${pesoDerecha}${sufijoDerecha ? ` ${sufijoDerecha}` : ''}`));
+        }
+        right.appendChild(valorEl);
+      }
       const subDerecha = pendiente
         ? 'Sin actualizar'
         : filtroEvento === 'general'
@@ -289,8 +389,8 @@
       const items = [
         ['Alertas', tieneSam ? `${r.samsara}/${pesos.samsara ?? 20}` : '—', tieneSam ? `${m.alertasAplican ?? 0} ev` : 'Pendiente', !tieneSam],
         ...(mostrarVel ? [['Velocidad', tieneVel ? `${r.velocidad}/${pesos.velocidad ?? 20}` : '—', tieneVel ? `${m.excesosVelocidad ?? 0} ev` : 'Pendiente', !tieneVel]] : []),
-        ['Bitácora', `${r.bitacoras ?? 0}/${pesos.bitacoras ?? 35}`, `${m.bitacoras ?? 0}/${m.metaBitacoras ?? '-'}`, false],
-        ['Checklist', `${r.checklists ?? 0}/${pesos.checklists ?? 25}`, `${m.checklists ?? 0} reg`, false]
+        ['Bitácora', `${r.bitacoras ?? 0}/${pesos.bitacoras ?? 35}`, `${m.bitacoras ?? 0}/${metaBitacoras ?? '-'}`, false],
+        ['Checklist', `${r.checklists ?? 0}/${pesos.checklists ?? 25}`, metaChecklists != null ? `${m.checklists ?? 0}/${metaChecklists}` : `${m.checklists ?? 0} reg`, false]
       ];
       for (const [label, val, sub, esNulo] of items) {
         const cell = el('div');
@@ -360,7 +460,23 @@
         window.location.href = 'index.html';
         return;
       }
-      const perfil = leerPerfil(localStorage);
+      let perfil = leerPerfil(localStorage, firebaseConfig.projectId, user.uid);
+      if (!perfil && user.email) {
+        try {
+          const userSnap = await getDoc(doc(db, 'usuarios', user.email.toLowerCase()));
+          if (userSnap.exists()) {
+            const data = userSnap.data() || {};
+            perfil = {
+              rol: data.rol || null,
+              nombre: data.nombre || null,
+              noEmpleado: data.noEmpleado || data.numeroEmpleado || null
+            };
+          }
+        } catch {
+          // Sin conexión o sin perfil en caché; continuar sin bloquear el ranking.
+        }
+      }
+      miRol = perfil?.rol || null;
       miNoEmpleado = perfil?.noEmpleado || (user.email && user.email.endsWith('@apptolva.com') ? user.email.split('@')[0] : null);
       miNombrePerfil = perfil?.nombre || user.displayName || null;
 

@@ -405,7 +405,10 @@ export function calcularRankingSemanal({
       noEmpleado,
       nombre: info.nombre,
       esquema: esquema.id,
+      esquemaId: esquema.id,
       esquemaEtiqueta: esquema.etiqueta,
+      metaChecklists: esquema.metaChecklistsSemana,
+      metaBitacoras: metaBitacorasReales,
       total,
       rubros: {
         samsara: ptsSamsara,
@@ -417,6 +420,7 @@ export function calcularRankingSemanal({
         alertasAplican: conteoAlertas[noEmpleado] || 0,
         excesosVelocidad: conteoVelocidad[noEmpleado] || 0,
         checklists,
+        metaChecklists: esquema.metaChecklistsSemana,
         bitacoras,
         metaBitacoras: metaBitacorasReales
       }
