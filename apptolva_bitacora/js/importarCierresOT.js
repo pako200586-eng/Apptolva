@@ -1,0 +1,481 @@
+import { ZONA_HORARIA_MX, normalizarTextoSimple, partesFechaLocal } from './pendientesFallas.js';
+
+export const ESTATUS_OT_CERRADA = new Set(['TERMINADA', 'CERRADA']);
+
+const PALABRAS_VACIAS = new Set([
+  'a', 'al', 'con', 'de', 'del', 'el', 'en', 'la', 'las', 'lo', 'los',
+  'o', 'para', 'por', 'se', 'sin', 'su', 'sus', 'un', 'una', 'unas', 'unos', 'y'
+]);
+
+export function normalizarUnidadOT(valor) {
+  const texto = normalizarTextoSimple(valor).toUpperCase();
+  if (!texto || texto === 'S/N' || texto === 'N/A') return '';
+  const sinPrefijo = texto
+    .replace(/^(?:TRACTOCAMION|TRACTO|TOLVA(?:\s+[12]\b)?|1RA\s+TOLVA|2DA\s+TOLVA|DOLLY|UNIDAD|ECO(?:NOMICO)?)\b\s*[-:#.]?\s*/i, '')
+    .trim();
+  const matchT = /^T\s*([0-9]+)$/i.exec(sinPrefijo);
+  if (matchT) return matchT[1];
+  return sinPrefijo.replace(/\s+/g, '');
+}
+
+export function fechaHoyLocalMX(ahora = Date.now(), timeZone = ZONA_HORARIA_MX) {
+  return partesFechaLocal(ahora, timeZone)?.clave || '';
+}
+
+export function normalizarFechaRealizacionMX(valor, ahora = Date.now(), timeZone = ZONA_HORARIA_MX) {
+  const texto = String(valor ?? '').trim();
+  if (!texto) return fechaHoyLocalMX(ahora, timeZone);
+
+  const matchIso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
+  if (matchIso) {
+    const anio = Number(matchIso[1]);
+    const mes = Number(matchIso[2]);
+    const dia = Number(matchIso[3]);
+    const check = new Date(Date.UTC(anio, mes - 1, dia));
+    if (check.getUTCFullYear() === anio && check.getUTCMonth() + 1 === mes && check.getUTCDate() === dia) {
+      return `${matchIso[1]}-${matchIso[2]}-${matchIso[3]}`;
+    }
+    return '';
+  }
+
+  const matchDMY = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(texto);
+  if (matchDMY) {
+    const dia = Number(matchDMY[1]);
+    const mes = Number(matchDMY[2]);
+    const anio = Number(matchDMY[3]);
+    const check = new Date(Date.UTC(anio, mes - 1, dia));
+    if (check.getUTCFullYear() === anio && check.getUTCMonth() + 1 === mes && check.getUTCDate() === dia) {
+      return `${String(anio).padStart(4, '0')}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+    }
+    return '';
+  }
+
+  return partesFechaLocal(texto, timeZone)?.clave || '';
+}
+
+function normalizarListaTexto(valor) {
+  if (Array.isArray(valor)) {
+    return [...new Set(valor.map((item) => String(item ?? '').trim()).filter(Boolean))];
+  }
+  if (typeof valor === 'string') {
+    return [...new Set(valor.split(/[,;|\n]+/).map((item) => item.trim()).filter(Boolean))];
+  }
+  return [];
+}
+
+export function esOrdenAbierta(orden) {
+  const estatus = normalizarTextoSimple(orden?.estatus || 'NUEVA').toUpperCase();
+  return !ESTATUS_OT_CERRADA.has(estatus);
+}
+
+export function extraerRegistrosJsonCierres(contenido) {
+  let parsed = contenido;
+  if (typeof contenido === 'string') {
+    const limpio = contenido.trim();
+    if (!limpio) throw new Error('El archivo JSON está vacío.');
+    try {
+      parsed = JSON.parse(limpio);
+    } catch (error) {
+      throw new Error(`El archivo no contiene un JSON válido: ${error.message}`);
+    }
+  }
+
+  const lista = Array.isArray(parsed)
+    ? parsed
+    : (Array.isArray(parsed?.cierres)
+      ? parsed.cierres
+      : (Array.isArray(parsed?.registros) ? parsed.registros : null));
+
+  if (!lista) {
+    throw new Error('El JSON debe ser un arreglo de reparaciones confirmadas (o un objeto con "cierres" / "registros").');
+  }
+  if (!lista.length) {
+    throw new Error('El arreglo JSON no contiene registros para importar.');
+  }
+  return lista;
+}
+
+export function normalizarRegistroCierre(crudo, indice = 0, opciones = {}) {
+  const { ahora = Date.now(), timeZone = ZONA_HORARIA_MX } = opciones;
+  const obj = crudo && typeof crudo === 'object' ? crudo : {};
+  const unidadOriginal = String(obj.unidad ?? obj.economico ?? obj.unitId ?? '').trim();
+  const unidad = normalizarUnidadOT(unidadOriginal);
+  const palabrasClave = normalizarListaTexto(obj.palabrasClave ?? obj.palabras_clave);
+  const sistemas = normalizarListaTexto(obj.sistemas ?? obj.sistema);
+  const mecanico = String(obj.mecanico ?? obj.electromecanico ?? '').trim();
+  const supervisor = String(obj.supervisor ?? obj.supervisor_mantenimiento ?? '').trim();
+  const fechaCruda = obj.fechaRealizacion ?? obj.fecha_realizacion ?? '';
+  const fechaRealizacion = normalizarFechaRealizacionMX(fechaCruda, ahora, timeZone);
+  const comentariosEjecutor = String(obj.comentariosEjecutor ?? obj.comentarios_ejecutor ?? '').trim();
+  const evidencia = String(obj.evidencia ?? obj.evidencia_cierre ?? '').trim();
+
+  return {
+    indice,
+    unidadOriginal,
+    unidad,
+    palabrasClave,
+    sistemas,
+    mecanico,
+    supervisor,
+    fechaCruda: String(fechaCruda ?? '').trim(),
+    fechaRealizacion,
+    comentariosEjecutor,
+    evidencia
+  };
+}
+
+function singularBasico(palabra) {
+  if (palabra.length >= 5 && palabra.endsWith('ces')) return `${palabra.slice(0, -3)}z`;
+  if (palabra.length >= 5 && palabra.endsWith('es') && /(?:ion|dor|tor|sor|z|r|l|n)es$/.test(palabra)) {
+    return palabra.slice(0, -2);
+  }
+  if (palabra.length >= 5 && palabra.endsWith('s') && !palabra.endsWith('ss')) {
+    return palabra.slice(0, -1);
+  }
+  return palabra;
+}
+
+function coincidePalabraEnTexto(palabraClave, textoNormalizado) {
+  const kw = normalizarTextoSimple(palabraClave);
+  if (!kw || kw.length < 2 || !textoNormalizado) return false;
+  if (textoNormalizado.includes(kw)) return true;
+
+  const tokens = (kw.match(/[a-z0-9]+/g) || []).filter((t) => t.length >= 2 && !PALABRAS_VACIAS.has(t));
+  if (!tokens.length) return false;
+
+  const palabrasTexto = textoNormalizado.match(/[a-z0-9]+/g) || [];
+  const raicesTexto = new Set(palabrasTexto.map(singularBasico));
+
+  return tokens.every((token) => {
+    if (textoNormalizado.includes(token)) return true;
+    const sing = singularBasico(token);
+    if (sing.length >= 3 && (textoNormalizado.includes(sing) || raicesTexto.has(sing))) return true;
+    return false;
+  });
+}
+
+function dividirSistemas(texto) {
+  return String(texto ?? '')
+    .split(/[,/;]+/)
+    .map((parte) => normalizarTextoSimple(parte))
+    .filter(Boolean);
+}
+
+function coincideSistema(sistemasBuscados, sistemasCandidato) {
+  const buscados = sistemasBuscados.map(normalizarTextoSimple).filter(Boolean);
+  const candidatos = sistemasCandidato.flatMap(dividirSistemas);
+  const coincidencias = [];
+  for (const buscado of buscados) {
+    if (candidatos.some((cand) => cand === buscado || cand.includes(buscado) || buscado.includes(cand))) {
+      coincidencias.push(buscado);
+    }
+  }
+  return coincidencias;
+}
+
+function unidadesDeOrden(orden) {
+  const set = new Set();
+  const agregar = (valor) => {
+    String(valor ?? '')
+      .split(/[,/;]+/)
+      .map(normalizarUnidadOT)
+      .filter(Boolean)
+      .forEach((u) => set.add(u));
+  };
+  agregar(orden?.unidad);
+  agregar(orden?.unidad_componente);
+  if (Array.isArray(orden?.payload?.fallas)) {
+    orden.payload.fallas.forEach((falla) => agregar(falla?.economico_componente));
+  }
+  return set;
+}
+
+function textoBuscableDeOrden(orden) {
+  const partes = [
+    orden?.componente,
+    orden?.sistema,
+    orden?.descripcion_falla,
+    orden?.comentarios_operador
+  ];
+  if (Array.isArray(orden?.payload?.fallas)) {
+    orden.payload.fallas.forEach((falla) => {
+      if (!falla || typeof falla !== 'object') return;
+      partes.push(falla.componente, falla.sistema, falla.categoria, falla.itemReportado, falla.itemOficial, falla.descripcion);
+    });
+  }
+  return normalizarTextoSimple(partes.filter(Boolean).join(' '));
+}
+
+function sistemasDeOrden(orden) {
+  const lista = [orden?.sistema];
+  if (Array.isArray(orden?.payload?.fallas)) {
+    orden.payload.fallas.forEach((falla) => {
+      if (falla && typeof falla === 'object') lista.push(falla.sistema, falla.categoria);
+    });
+  }
+  return lista.filter(Boolean);
+}
+
+function textoBuscableDeGrupo(grupo) {
+  const partes = [
+    grupo?.componente,
+    grupo?.sistema,
+    grupo?.item,
+    grupo?.descripcion
+  ];
+  if (Array.isArray(grupo?.reportes)) {
+    grupo.reportes.forEach(({ falla }) => {
+      if (!falla) return;
+      partes.push(falla.sistema, falla.categoria, falla.itemReportado, falla.itemOficial, falla.descripcion);
+    });
+  }
+  return normalizarTextoSimple(partes.filter(Boolean).join(' '));
+}
+
+function evaluarCandidato(registro, textoCandidato, sistemasCandidato) {
+  const keywordsCoincidentes = registro.palabrasClave.filter((kw) => coincidePalabraEnTexto(kw, textoCandidato));
+  const sistemasCoincidentes = coincideSistema(registro.sistemas, sistemasCandidato);
+
+  if (registro.palabrasClave.length > 0) {
+    if (!keywordsCoincidentes.length) {
+      return { coincide: false, puntaje: 0, keywordsCoincidentes: [], sistemasCoincidentes: [] };
+    }
+    const puntaje = keywordsCoincidentes.length * 10 + sistemasCoincidentes.length * 6;
+    return { coincide: true, puntaje, keywordsCoincidentes, sistemasCoincidentes };
+  }
+
+  if (registro.sistemas.length > 0 && sistemasCoincidentes.length > 0) {
+    return {
+      coincide: true,
+      puntaje: sistemasCoincidentes.length * 6,
+      keywordsCoincidentes: [],
+      sistemasCoincidentes
+    };
+  }
+
+  return { coincide: false, puntaje: 0, keywordsCoincidentes: [], sistemasCoincidentes: [] };
+}
+
+export function planearImportacionCierresOT({
+  registros = [],
+  ordenesAbiertas = [],
+  gruposPendientes = [],
+  ahora = Date.now(),
+  timeZone = ZONA_HORARIA_MX
+} = {}) {
+  const abiertas = (ordenesAbiertas || []).filter(esOrdenAbierta);
+  const grupos = Array.isArray(gruposPendientes) ? gruposPendientes : [];
+
+  const cerrarOT = [];
+  const crearYCerrarOT = [];
+  const sinCoincidencia = [];
+
+  const otsReclamadas = new Map();
+  const firmasPendientesReclamadas = new Set();
+
+  registros.forEach((crudo, indice) => {
+    const registro = normalizarRegistroCierre(crudo, indice, { ahora, timeZone });
+
+    if (!registro.unidad) {
+      sinCoincidencia.push({
+        id: `fila-${indice}`,
+        indice,
+        tipo: 'sin_coincidencia',
+        registro,
+        motivo: 'El registro no incluye un número de unidad válido.'
+      });
+      return;
+    }
+
+    if (!registro.palabrasClave.length && !registro.sistemas.length) {
+      sinCoincidencia.push({
+        id: `fila-${indice}`,
+        indice,
+        tipo: 'sin_coincidencia',
+        registro,
+        motivo: 'Se requiere al menos una palabra clave o un sistema para emparejar.'
+      });
+      return;
+    }
+
+    if (registro.fechaCruda && !registro.fechaRealizacion) {
+      sinCoincidencia.push({
+        id: `fila-${indice}`,
+        indice,
+        tipo: 'sin_coincidencia',
+        registro,
+        motivo: `La fecha "${registro.fechaCruda}" no tiene un formato válido (usa YYYY-MM-DD).`
+      });
+      return;
+    }
+
+    // a) Buscar OT abierta existente de esa unidad
+    const ordenesUnidad = abiertas.filter((orden) => unidadesDeOrden(orden).has(registro.unidad));
+    const candidatasOT = ordenesUnidad
+      .map((orden) => {
+        const evalRes = evaluarCandidato(registro, textoBuscableDeOrden(orden), sistemasDeOrden(orden));
+        if (!evalRes.coincide) return null;
+        const esUnidadPrincipal = normalizarUnidadOT(orden.unidad) === registro.unidad;
+        const yaReclamada = otsReclamadas.has(String(orden.id));
+        return {
+          orden,
+          ...evalRes,
+          esUnidadPrincipal,
+          yaReclamada,
+          puntajeTotal: evalRes.puntaje + (esUnidadPrincipal ? 2 : 0) - (yaReclamada ? 5 : 0)
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) =>
+        b.puntajeTotal - a.puntajeTotal
+        || (Date.parse(b.orden.fecha_apertura || '') || 0) - (Date.parse(a.orden.fecha_apertura || '') || 0)
+      );
+
+    if (candidatasOT.length) {
+      const elegida = candidatasOT[0];
+      const otKey = String(elegida.orden.id);
+      const filaPrevia = otsReclamadas.get(otKey);
+      const duplicadaEnLote = filaPrevia !== undefined;
+      if (!duplicadaEnLote) otsReclamadas.set(otKey, indice + 1);
+
+      cerrarOT.push({
+        id: `fila-${indice}`,
+        indice,
+        tipo: 'cerrar_ot',
+        registro,
+        orden: elegida.orden,
+        coincidencias: {
+          palabrasClave: elegida.keywordsCoincidentes,
+          sistemas: elegida.sistemasCoincidentes
+        },
+        seleccionadaPorDefecto: !duplicadaEnLote,
+        duplicadaEnLote,
+        aviso: duplicadaEnLote
+          ? `Esta OT ya coincide con la fila #${filaPrevia} del mismo archivo (desmarcada por defecto para evitar doble cierre).`
+          : ''
+      });
+      return;
+    }
+
+    // b) Buscar fallas SIN OT pendientes de esa unidad
+    const gruposUnidad = grupos.filter((grupo) =>
+      normalizarUnidadOT(grupo?.unidad) === registro.unidad
+      && !firmasPendientesReclamadas.has(grupo.firma)
+    );
+
+    const evaluados = gruposUnidad
+      .map((grupo) => {
+        const evalRes = evaluarCandidato(registro, textoBuscableDeGrupo(grupo), [grupo.sistema]);
+        if (!evalRes.coincide) return null;
+        return { grupo, ...evalRes };
+      })
+      .filter(Boolean);
+
+    if (evaluados.length) {
+      const tieneMatchConSistema = registro.sistemas.length > 0 && evaluados.some((e) => e.sistemasCoincidentes.length > 0);
+      const seleccionados = tieneMatchConSistema
+        ? evaluados.filter((e) => e.sistemasCoincidentes.length > 0 || /^general\b/.test(normalizarTextoSimple(e.grupo.sistema)))
+        : evaluados;
+
+      const gruposFinales = seleccionados.map((e) => e.grupo);
+      gruposFinales.forEach((grupo) => {
+        if (grupo.firma) firmasPendientesReclamadas.add(grupo.firma);
+      });
+
+      const foliosIds = new Set(
+        gruposFinales.flatMap((g) => (g.reportes || []).map((item) => String(item.reporte?.id || '')))
+          .filter(Boolean)
+      );
+
+      crearYCerrarOT.push({
+        id: `fila-${indice}`,
+        indice,
+        tipo: 'crear_y_cerrar_ot',
+        registro,
+        grupos: gruposFinales,
+        resumenFallas: {
+          cantidadGrupos: gruposFinales.length,
+          cantidadFolios: foliosIds.size,
+          sistemas: [...new Set(gruposFinales.map((g) => g.sistema).filter(Boolean))],
+          items: gruposFinales.map((g) => `${g.sistema}: ${g.item}`)
+        },
+        coincidencias: {
+          palabrasClave: [...new Set(seleccionados.flatMap((e) => e.keywordsCoincidentes))],
+          sistemas: [...new Set(seleccionados.flatMap((e) => e.sistemasCoincidentes))]
+        },
+        seleccionadaPorDefecto: true
+      });
+      return;
+    }
+
+    // c) Sin coincidencia
+    const motivo = ordenesUnidad.length || grupos.some((g) => normalizarUnidadOT(g?.unidad) === registro.unidad)
+      ? `Unidad ${registro.unidad} tiene registros, pero ninguna OT abierta ni falla SIN OT disponible coincide con "${registro.palabrasClave.join(', ') || registro.sistemas.join(', ')}".`
+      : `La unidad ${registro.unidad} no tiene OTs abiertas ni fallas SIN OT pendientes en los reportes cargados.`;
+
+    sinCoincidencia.push({
+      id: `fila-${indice}`,
+      indice,
+      tipo: 'sin_coincidencia',
+      registro,
+      motivo
+    });
+  });
+
+  return {
+    cerrarOT,
+    crearYCerrarOT,
+    sinCoincidencia,
+    totales: {
+      total: registros.length,
+      cerrarOT: cerrarOT.length,
+      crearYCerrarOT: crearYCerrarOT.length,
+      sinCoincidencia: sinCoincidencia.length
+    }
+  };
+}
+
+export function construirActualizacionCierreOT(orden = {}, datos = {}, opciones = {}) {
+  const { ahora = Date.now(), timeZone = ZONA_HORARIA_MX } = opciones;
+  const fechaIso = normalizarFechaRealizacionMX(datos.fechaRealizacion ?? datos.fecha_realizacion, ahora, timeZone)
+    || fechaHoyLocalMX(ahora, timeZone);
+
+  const conservarMecanico = datos.conservarMecanicoSiVacio !== false;
+  const mecanicoNuevo = String(datos.mecanico ?? datos.electromecanico ?? '').trim();
+  const electromecanico = mecanicoNuevo
+    || (conservarMecanico ? String(orden?.electromecanico || '').trim() : '');
+
+  const supervisorNuevo = String(datos.supervisor ?? datos.supervisor_mantenimiento ?? '').trim();
+  const supervisor_mantenimiento = supervisorNuevo || String(orden?.supervisor_mantenimiento || '').trim();
+
+  const comentarioNuevo = String(datos.comentariosEjecutor ?? datos.comentarios_ejecutor ?? '').trim();
+  const evidencia = String(datos.evidencia ?? datos.evidencia_cierre ?? '').trim();
+  const comentarioPrevio = String(orden?.comentarios_ejecutor || '').trim();
+
+  const bloquesComentario = [];
+  if (comentarioPrevio && comentarioNuevo && normalizarTextoSimple(comentarioPrevio) !== normalizarTextoSimple(comentarioNuevo)) {
+    bloquesComentario.push(comentarioPrevio, comentarioNuevo);
+  } else if (comentarioNuevo) {
+    bloquesComentario.push(comentarioNuevo);
+  } else if (comentarioPrevio) {
+    bloquesComentario.push(comentarioPrevio);
+  }
+
+  if (evidencia && !normalizarTextoSimple(bloquesComentario.join(' ')).includes(normalizarTextoSimple(evidencia))) {
+    bloquesComentario.push(`Evidencia: ${evidencia}`);
+  }
+
+  const actualizacion = {
+    fecha_realizacion: fechaIso,
+    electromecanico: electromecanico || null,
+    supervisor_mantenimiento: supervisor_mantenimiento || null,
+    comentarios_ejecutor: bloquesComentario.join('\n') || null,
+    updated_at: new Date(ahora).toISOString()
+  };
+
+  if (evidencia) {
+    actualizacion.evidencia_cierre = evidencia;
+  }
+
+  return actualizacion;
+}

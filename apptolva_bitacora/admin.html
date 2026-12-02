@@ -134,8 +134,8 @@
           <button id="applyFilters" class="rounded-md bg-[#7c2d12] px-4 py-2 text-sm font-black text-white">Filtrar</button>
         </div>
         <div class="mt-3 flex flex-wrap gap-2">
-          <button id="exportCsv" class="rounded-md border border-[#294936] px-3 py-2 text-sm font-bold text-[#294936]"><i class="fas fa-file-csv md:mr-2"></i><span class="hidden md:inline">Excel CSV (Resumen)</span><span class="inline md:hidden">CSV</span></button>
-          <button id="exportPdf" class="rounded-md border border-[#7c2d12] px-3 py-2 text-sm font-bold text-[#7c2d12]"><i class="fas fa-file-pdf mr-2"></i>PDF</button>
+          <button id="exportCsv" class="hidden rounded-md border border-[#294936] px-3 py-2 text-sm font-bold text-[#294936]"><i class="fas fa-file-csv md:mr-2"></i><span class="hidden md:inline">Excel CSV (Resumen)</span><span class="inline md:hidden">CSV</span></button>
+          <button id="exportPdf" class="hidden rounded-md border border-[#7c2d12] px-3 py-2 text-sm font-bold text-[#7c2d12]"><i class="fas fa-file-pdf mr-2"></i>PDF</button>
           <button id="auditFirestoreBtn" class="hidden rounded-md border border-slate-500 px-3 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50">Medir almacenamiento Firestore</button>
           <button id="backupFirestoreBtn" class="hidden rounded-md border border-slate-500 px-3 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50"><i class="fas fa-download mr-2"></i>Respaldo Firestore (JSON)</button>
           <span id="syncState" class="ml-auto text-xs font-bold uppercase tracking-wide text-slate-500">Conectado a Firebase Firestore</span>
@@ -434,16 +434,28 @@
         <section id="vista-ordenes" class="panel-card overflow-hidden rounded-lg hidden">
           <div class="flex flex-wrap items-center justify-between gap-3 border-b border-orange-100 px-4 py-3 bg-orange-50">
             <h2 class="font-black text-[#7c2d12]">Control de Órdenes de Trabajo</h2>
-            <div id="contenedor-filtro-ot" class="hidden items-center gap-2 rounded-md border border-[#7c2d12] bg-white px-3 py-1 text-xs font-bold text-[#7c2d12]">
-              <span>Filtro:</span>
-              <span id="texto-filtro-ot">ABIERTAS (En taller)</span>
-              <button id="limpiar-filtro-ot" type="button" class="rounded border border-[#7c2d12] px-2 py-0.5 text-[10px] font-black hover:bg-orange-50">Limpiar</button>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btnImportarCierresOT" type="button" class="hidden rounded-md border border-[#7c2d12] bg-white px-3 py-1.5 text-xs font-black text-[#7c2d12] shadow-sm hover:bg-orange-100">
+                <i class="fas fa-file-import mr-1"></i>Importar Cierres OT (JSON)
+              </button>
+              <input id="inputImportarCierresOT" type="file" accept=".json,application/json" class="hidden">
+              <button id="btnCerrarSeleccionadasOT" type="button" disabled class="hidden rounded-md bg-[#294936] px-3 py-1.5 text-xs font-black text-white shadow-sm hover:bg-[#203b2b] disabled:cursor-not-allowed disabled:opacity-50">
+                <i class="fas fa-check-double mr-1"></i>Cerrar seleccionadas (0)
+              </button>
+              <div id="contenedor-filtro-ot" class="hidden items-center gap-2 rounded-md border border-[#7c2d12] bg-white px-3 py-1 text-xs font-bold text-[#7c2d12]">
+                <span>Filtro:</span>
+                <span id="texto-filtro-ot">ABIERTAS (En taller)</span>
+                <button id="limpiar-filtro-ot" type="button" class="rounded border border-[#7c2d12] px-2 py-0.5 text-[10px] font-black hover:bg-orange-50">Limpiar</button>
+              </div>
             </div>
           </div>
           <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-orange-100 text-sm">
               <thead class="bg-orange-50 text-left text-xs uppercase tracking-wide text-[#7c2d12]">
                 <tr>
+                  <th id="th-ot-select" class="hidden w-10 px-3 py-3 text-center">
+                    <input id="chkSeleccionarTodasOT" type="checkbox" aria-label="Seleccionar todas las OTs abiertas visibles" class="h-4 w-4 cursor-pointer accent-[#294936]">
+                  </th>
                   <th class="px-4 py-3">OT</th>
                   <th class="px-4 py-3">Unidad</th>
                   <th class="px-4 py-3">Operador</th>
@@ -456,7 +468,7 @@
               </thead>
               <tbody id="tabla-ordenes-body" class="divide-y divide-orange-50">
                 <tr>
-                  <td colspan="8" class="px-4 py-6 text-center font-bold text-slate-500">
+                  <td colspan="9" class="px-4 py-6 text-center font-bold text-slate-500">
                     Haz clic en la pestaña para cargar las órdenes de trabajo.
                   </td>
                 </tr>
@@ -641,6 +653,82 @@
     </div>
   </div>
 
+  <!-- MODAL: VISTA PREVIA IMPORTAR CIERRES OT (JSON) -->
+  <div id="modalImportarCierresOT" class="fixed inset-0 z-40 hidden items-start justify-center overflow-y-auto bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="importarOTTitulo">
+    <div class="panel-card my-6 w-full max-w-4xl rounded-lg bg-white">
+      <div class="flex items-center justify-between border-b border-orange-100 bg-orange-50 px-4 py-3">
+        <div>
+          <h2 id="importarOTTitulo" class="font-black text-[#7c2d12]">Vista previa: Importar Cierres OT (JSON)</h2>
+          <p id="importarOTSubtitulo" class="text-xs font-bold text-slate-500">Revisa cada registro antes de aplicar cambios en Firestore.</p>
+        </div>
+        <button type="button" id="importarOTClose" class="rounded-md px-2 py-1 text-lg font-black text-slate-500 hover:bg-white" aria-label="Cerrar">&times;</button>
+      </div>
+      <div class="space-y-4 p-4">
+        <div id="importarOTResumen" class="flex flex-wrap items-center gap-2 text-xs font-black"></div>
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
+          <label class="flex items-center gap-2 text-xs font-bold uppercase text-slate-600">Estatus de cierre
+            <select id="importarOTEstatus" class="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-bold normal-case text-slate-700">
+              <option value="CERRADA" selected>CERRADA</option>
+              <option value="TERMINADA">TERMINADA</option>
+            </select>
+          </label>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="importarOTMarcarTodas" class="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100">Marcar accionables</button>
+            <button type="button" id="importarOTDesmarcarTodas" class="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100">Desmarcar todas</button>
+          </div>
+        </div>
+        <div id="importarOTLista" class="max-h-[55vh] space-y-4 overflow-y-auto pr-1"></div>
+        <div id="importarOTProgreso" role="status" class="hidden rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900"></div>
+        <div class="flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-3">
+          <button type="button" id="importarOTCancelar" class="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50">Cancelar</button>
+          <button type="button" id="importarOTConfirmar" class="rounded-md bg-[#294936] px-4 py-2 text-sm font-black text-white hover:bg-[#203b2b] disabled:cursor-not-allowed disabled:opacity-50">Confirmar y aplicar (0)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CERRAR OTs SELECCIONADAS EN LOTE -->
+  <div id="modalCerrarSeleccionadasOT" class="fixed inset-0 z-40 hidden items-start justify-center overflow-y-auto bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="cerrarSelTitulo">
+    <div class="panel-card my-6 w-full max-w-2xl rounded-lg bg-white">
+      <div class="flex items-center justify-between border-b border-orange-100 bg-orange-50 px-4 py-3">
+        <h2 id="cerrarSelTitulo" class="font-black text-[#7c2d12]">Cerrar OTs seleccionadas</h2>
+        <button type="button" id="cerrarSelClose" class="rounded-md px-2 py-1 text-lg font-black text-slate-500 hover:bg-white" aria-label="Cerrar">&times;</button>
+      </div>
+      <form id="cerrarSelForm" class="space-y-3 p-4">
+        <div id="cerrarSelResumen" class="rounded-md bg-slate-50 p-3 text-xs text-slate-700"></div>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="text-xs font-bold uppercase text-slate-600">Estatus de cierre
+            <select name="estatus" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-normal normal-case">
+              <option value="CERRADA" selected>CERRADA</option>
+              <option value="TERMINADA">TERMINADA</option>
+            </select>
+          </label>
+          <label class="text-xs font-bold uppercase text-slate-600">Fecha de realización (MX)
+            <input name="fecha_realizacion" type="date" required class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-normal">
+          </label>
+          <label class="text-xs font-bold uppercase text-slate-600">Electromecánico
+            <input name="electromecanico" maxlength="200" placeholder="Dejar vacío para conservar asignado" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-normal normal-case">
+          </label>
+          <label class="text-xs font-bold uppercase text-slate-600">Supervisor mantenimiento (opcional)
+            <input name="supervisor_mantenimiento" maxlength="200" placeholder="Dejar vacío para conservar actual" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-normal normal-case">
+          </label>
+        </div>
+        <label class="flex items-center gap-2 text-xs font-bold text-slate-600">
+          <input name="conservar_mecanico" type="checkbox" checked class="h-4 w-4 accent-[#294936]">
+          <span>Si el campo de electromecánico está vacío, conservar el mecánico ya asignado en cada OT.</span>
+        </label>
+        <label class="block text-xs font-bold uppercase text-slate-600">Comentarios del ejecutor
+          <textarea name="comentarios_ejecutor" rows="3" maxlength="2000" placeholder="Descripción del trabajo realizado..." class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-normal normal-case"></textarea>
+        </label>
+        <div id="cerrarSelProgreso" role="status" class="hidden rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900"></div>
+        <div class="flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-3">
+          <button type="button" id="cerrarSelCancelar" class="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50">Cancelar</button>
+          <button type="submit" id="cerrarSelConfirmar" class="rounded-md bg-[#294936] px-4 py-2 text-sm font-black text-white hover:bg-[#203b2b] disabled:cursor-not-allowed disabled:opacity-50">Cerrar seleccionadas</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script type="module">
     import { getFirebaseConfig, initializeApp } from "./js/firebase-sdk.js";
     import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, getFunctions, httpsCallable } from "./js/firebase-sdk.js";
@@ -665,6 +753,7 @@
     import { claveAgrupacionEquipo, clavePosibleDuplicado, coberturaFallaReporte, crearFirmaFalla, crearFirmasFalla, detalleFallaReporte, estadoFallaReporte, firmasEquivalentesPosicion, idCoberturaFalla, indexarCoberturasFalla, indiceOrdenesFalla, separarSistemasFalla } from "./js/firmaFalla.js";
     import { calcularAlertasSeguridad } from "./js/alertasSeguridad.js";
     import * as pendientesFallas from "./js/pendientesFallas.js";
+    import * as importarCierresOT from "./js/importarCierresOT.js";
     import { ESTADOS_EQUIPO, equiposFaltantes, idEquipo, normalizarEconomico, puedeAdministrarCatalogo, validarCatalogo } from "./js/catalogoEquipos.js";
     import * as rankingOperadores from "./js/rankingOperadores.js";
     import { iniciarSincronizacionOperadores } from "./js/sincronizarOperadores.js";
@@ -1581,14 +1670,25 @@
         .replaceAll("'", '&#039;');
     }
 
+    function esCorreoSuperAdmin() {
+      return String(auth?.currentUser?.email || '').trim().toLowerCase() === 'frank@apptolva.com';
+    }
+
     function aplicarPermisosDeInterfaz() {
       const esAdmin = state.role === 'admin';
+      const esSuperAdmin = typeof esCorreoSuperAdmin === 'function' && esCorreoSuperAdmin();
       const esResponsable = esAdmin && state.operacionesSensibles === true;
       const puedeAdministrarRanking = esResponsable && state.rankingSemanal === true;
       const esResponsableCatalogo = puedeAdministrarCatalogo(state.role, state.user?.email);
       document.querySelectorAll('.btn-accion-admin').forEach((element) => {
         element.classList.toggle('hidden', !esAdmin);
       });
+      ['exportCsv', 'exportPdf', 'btnImportarCierresOT', 'btnCerrarSeleccionadasOT', 'th-ot-select'].forEach((id) => {
+        $(id)?.classList.toggle('hidden', !esSuperAdmin);
+      });
+      if (typeof sincronizarVisibilidadSeleccionOTs === 'function') {
+        sincronizarVisibilidadSeleccionOTs(esSuperAdmin);
+      }
       $('depurarFallasBtn').classList.toggle('hidden', !esResponsable);
       const puedeGestionarOperadores = esResponsable && ['apptolva-staging', 'gen-lang-client-0015118308'].includes(firebaseConfig.projectId);
       $('gestionOperadoresBtn').classList.toggle('hidden', !puedeGestionarOperadores);
@@ -2350,6 +2450,10 @@
     }
 
     $('exportCsv').addEventListener('click', () => {
+      if (!esCorreoSuperAdmin()) {
+        showToast('Esta acción está restringida al administrador autorizado.');
+        return;
+      }
       const checklists = state.reports.filter((report) => report.type === 'checklist');
       if (!checklists.length) return showToast('No hay checklist para exportar con los filtros actuales');
 
@@ -2379,6 +2483,10 @@
     });
 
     $('exportPdf').addEventListener('click', () => {
+      if (!esCorreoSuperAdmin()) {
+        showToast('Esta acción está restringida al administrador autorizado.');
+        return;
+      }
       if (!window.jspdf?.jsPDF) return showToast('La librería PDF no está disponible');
       if (!state.reports.length) return showToast('No hay datos para exportar');
       const { jsPDF } = window.jspdf;
@@ -3496,8 +3604,10 @@
     async function cargarOrdenes(forzar = false) {
       const tbody = $('tabla-ordenes-body');
       if (!tbody) return;
+      const esSuperAdmin = esCorreoSuperAdmin();
+      const colSpanOrdenes = esSuperAdmin ? 9 : 8;
       if (forzar || !Array.isArray(dashState.ordenes)) {
-        tbody.innerHTML = '<tr><td colspan="8" class="px-4 py-6 text-center font-bold text-slate-500"><i class="fas fa-spinner fa-spin mr-2"></i>Cargando órdenes de trabajo desde Firebase...</td></tr>';
+        tbody.innerHTML = `<tr><td colspan="${colSpanOrdenes}" class="px-4 py-6 text-center font-bold text-slate-500"><i class="fas fa-spinner fa-spin mr-2"></i>Cargando órdenes de trabajo desde Firebase...</td></tr>`;
       }
 
       try {
@@ -3533,13 +3643,28 @@
           state.prefiltroEstatusOT = '';
         }
 
+        const idsAbiertosVisibles = new Set(
+          ordenesFiltradas
+            .filter((orden) => !ESTATUS_REALIZADA.has(sinAcentos(orden?.estatus || 'NUEVA')))
+            .map((orden) => String(orden.id || ''))
+            .filter(Boolean)
+        );
+        if (!esSuperAdmin) {
+          selectedOtIds.clear();
+        } else {
+          [...selectedOtIds].forEach((id) => {
+            if (!idsAbiertosVisibles.has(id)) selectedOtIds.delete(id);
+          });
+        }
+
         if (!ordenesFiltradas.length) {
           const mensajeVacio = sinAcentos(prefiltroEstatus) === 'ABIERTAS'
             ? 'No hay órdenes de trabajo abiertas en el taller.'
             : (prefiltroEstatus
               ? `No hay órdenes de trabajo con estatus ${escapeHtml(prefiltroEstatus)}.`
               : 'No hay órdenes de trabajo registradas.');
-          tbody.innerHTML = `<tr><td colspan="8" class="px-4 py-6 text-center font-bold text-slate-500">${mensajeVacio}</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="${colSpanOrdenes}" class="px-4 py-6 text-center font-bold text-slate-500">${mensajeVacio}</td></tr>`;
+          actualizarEstadoSeleccionOTs();
           return;
         }
 
@@ -3556,8 +3681,15 @@
           const responsable = orden?.electromecanico || orden?.supervisor_mantenimiento || 'Sin asignar';
           const taller = orden?.proveedor_externo || 'Taller interno';
           const estatus = orden?.estatus || 'NUEVA';
+          const estaAbierta = !ESTATUS_REALIZADA.has(sinAcentos(estatus));
+          const otIdStr = String(orden.id || '');
 
           fila.innerHTML = `
+            <td class="col-ot-select ${esSuperAdmin ? '' : 'hidden'} px-3 py-3 text-center">
+              ${estaAbierta && otIdStr
+                ? `<input type="checkbox" class="chk-ot-abierta h-4 w-4 cursor-pointer accent-[#294936]" data-ot-id="${escapeHtml(otIdStr)}" ${selectedOtIds.has(otIdStr) ? 'checked' : ''} aria-label="Seleccionar ${escapeHtml(String(folioOt))}">`
+                : ''}
+            </td>
             <td class="px-4 py-3 font-black text-[#7c2d12]">${escapeHtml(String(folioOt))}${orden.prioridad === 'maxima' ? '<span class="ml-2 rounded bg-red-100 px-2 py-1 text-xs text-red-700">Prioridad máxima</span>' : ''}</td>
             <td class="px-4 py-3">${escapeHtml(String(unidad))}</td>
             <td class="px-4 py-3 truncate max-w-[150px]">${escapeHtml(String(operador))}</td>
@@ -3565,7 +3697,7 @@
             <td class="px-4 py-3 truncate max-w-[150px]">${escapeHtml(String(responsable))}</td>
             <td class="px-4 py-3 truncate max-w-[130px]">${escapeHtml(String(taller))}</td>
             <td class="px-4 py-3">
-              <select data-ot-id="${escapeHtml(String(orden.id || ''))}" class="ot-status-select btn-accion-admin rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-bold text-slate-700 outline-none focus:border-[#7c2d12] ${state.role === 'admin' ? '' : 'hidden'}">
+              <select data-ot-id="${escapeHtml(otIdStr)}" class="ot-status-select btn-accion-admin rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-bold text-slate-700 outline-none focus:border-[#7c2d12] ${state.role === 'admin' ? '' : 'hidden'}">
                 <option value="NUEVA" ${estatus === 'NUEVA' ? 'selected' : ''}>NUEVA</option>
                 <option value="ASIGNADA" ${estatus === 'ASIGNADA' ? 'selected' : ''}>ASIGNADA</option>
                 <option value="EN PROCESO" ${estatus === 'EN PROCESO' ? 'selected' : ''}>EN PROCESO</option>
@@ -3583,6 +3715,21 @@
               </button>
             </td>
           `;
+
+          const chkOt = fila.querySelector('.chk-ot-abierta');
+          if (chkOt) {
+            chkOt.addEventListener('change', (event) => {
+              if (!esCorreoSuperAdmin()) {
+                event.target.checked = false;
+                selectedOtIds.clear();
+                actualizarEstadoSeleccionOTs();
+                return;
+              }
+              if (event.target.checked) selectedOtIds.add(otIdStr);
+              else selectedOtIds.delete(otIdStr);
+              actualizarEstadoSeleccionOTs();
+            });
+          }
 
           const pdfBtn = fila.querySelector('.ot-pdf');
           if (pdfBtn) {
@@ -3622,6 +3769,9 @@
                   });
                   resultado = await completarCierreBackend(resultado, `Cerrando ${window.etiquetasOT.folioOrden(orden)}`);
                   orden.cerrada_at = resultado.cerrada_at;
+                  selectedOtIds.delete(otId);
+                  fila.querySelector('.chk-ot-abierta')?.remove();
+                  actualizarEstadoSeleccionOTs();
                   showToast(`${window.etiquetasOT.folioOrden(orden)} cerrada · ${resultado.incidencias_vinculadas || 0} falla(s) atendida(s)`);
                   const tallerTexto = orden.proveedor_externo || orden.electromecanico || orden.supervisor_mantenimiento || 'Flota Propia (PA Chapo)';
                   const totalCerrados = Array.isArray(orden.reportes_vinculados) ? orden.reportes_vinculados.length : (orden.recurrencia || 1);
@@ -3661,8 +3811,10 @@
 
           tbody.appendChild(fila);
         });
+        actualizarEstadoSeleccionOTs();
       } catch (error) {
-        tbody.innerHTML = `<tr><td colspan="8" class="px-4 py-6 text-center font-bold text-red-700">Error: ${escapeHtml(error.message)}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${colSpanOrdenes}" class="px-4 py-6 text-center font-bold text-red-700">Error: ${escapeHtml(error.message)}</td></tr>`;
+        actualizarEstadoSeleccionOTs();
       }
     }
 
@@ -3803,6 +3955,672 @@
       } finally {
         botones.forEach((boton) => { boton.disabled = false; });
       }
+    });
+
+    // ===== Importación en lote (JSON) y cierre múltiple de OTs (solo superadmin) =====
+    const selectedOtIds = new Set();
+    let planImportacionActual = null;
+    let ejecucionLoteActiva = false;
+
+    function actualizarEstadoSeleccionOTs() {
+      const btn = $('btnCerrarSeleccionadasOT');
+      const chkTodas = $('chkSeleccionarTodasOT');
+      const tbody = $('tabla-ordenes-body');
+      const checkboxes = tbody ? [...tbody.querySelectorAll('.chk-ot-abierta')] : [];
+      const cantidad = esCorreoSuperAdmin() ? selectedOtIds.size : 0;
+
+      if (btn) {
+        btn.innerHTML = `<i class="fas fa-check-double mr-1"></i>Cerrar seleccionadas (${cantidad})`;
+        btn.disabled = cantidad === 0;
+      }
+      if (chkTodas) {
+        if (!checkboxes.length || !esCorreoSuperAdmin()) {
+          chkTodas.checked = false;
+          chkTodas.indeterminate = false;
+          chkTodas.disabled = !checkboxes.length;
+        } else {
+          const marcadas = checkboxes.filter((chk) => chk.checked).length;
+          chkTodas.disabled = false;
+          chkTodas.checked = marcadas > 0 && marcadas === checkboxes.length;
+          chkTodas.indeterminate = marcadas > 0 && marcadas < checkboxes.length;
+        }
+      }
+    }
+
+    function sincronizarVisibilidadSeleccionOTs(esSuperAdmin) {
+      const tbody = $('tabla-ordenes-body');
+      if (tbody) {
+        tbody.querySelectorAll('.col-ot-select').forEach((celda) => {
+          celda.classList.toggle('hidden', !esSuperAdmin);
+        });
+        if (!esSuperAdmin) {
+          tbody.querySelectorAll('.chk-ot-abierta').forEach((chk) => { chk.checked = false; });
+        }
+      }
+      if (!esSuperAdmin) {
+        selectedOtIds.clear();
+        cerrarModalImportacionOT(true);
+        cerrarModalCerrarSeleccionadas(true);
+      }
+      actualizarEstadoSeleccionOTs();
+    }
+
+    $('chkSeleccionarTodasOT')?.addEventListener('change', (event) => {
+      if (!esCorreoSuperAdmin()) {
+        event.target.checked = false;
+        return;
+      }
+      const marcar = event.target.checked;
+      const tbody = $('tabla-ordenes-body');
+      if (!tbody) return;
+      tbody.querySelectorAll('.chk-ot-abierta').forEach((chk) => {
+        chk.checked = marcar;
+        const otId = chk.dataset.otId;
+        if (!otId) return;
+        if (marcar) selectedOtIds.add(otId);
+        else selectedOtIds.delete(otId);
+      });
+      actualizarEstadoSeleccionOTs();
+    });
+
+    async function obtenerGruposPendientesParaImportacion() {
+      const baseReportes = Array.isArray(state.allReports) && state.allReports.length
+        ? state.allReports
+        : (state.reports || []);
+      const checklists = baseReportes.filter((reporte) => reporte.type === 'checklist');
+      const coberturas = await obtenerCoberturas(checklists);
+      dashState.coberturas = coberturas;
+      const indice = indiceOrdenesPanel();
+      const grupos = new Map();
+
+      checklists.forEach((reporte) => {
+        fallasFirmablesDeReporte(reporte).forEach((falla) => {
+          if (estadoFallaReporte(reporte.id, falla.firma, coberturas, indice, Boolean(falla.componenteKeyId)) !== 'PENDIENTE') {
+            return;
+          }
+          const clave = claveAgrupacionEquipo(falla.firma, Boolean(falla.componenteKeyId));
+          let grupo = grupos.get(clave);
+          if (!grupo) {
+            grupo = {
+              firma: falla.firma,
+              unidad: falla.unidad,
+              componenteKey: falla.componenteKey,
+              componenteKeyId: falla.componenteKeyId,
+              componente: falla.componente,
+              sistema: falla.sistema,
+              item: falla.itemReportado,
+              reportes: []
+            };
+            grupos.set(clave, grupo);
+          }
+          if (!grupo.reportes.some((item) => String(item.reporte.id) === String(reporte.id) && item.falla.firma === falla.firma)) {
+            grupo.reportes.push({ reporte, falla });
+          }
+        });
+      });
+
+      return [...grupos.values()].map((grupo) => {
+        grupo.reportes.sort((a, b) => new Date(b.reporte.createdAt) - new Date(a.reporte.createdAt));
+        grupo.descripcion = grupo.reportes[0]?.falla?.descripcion || grupo.item;
+        grupo.componenteKey = grupo.reportes[0]?.falla?.componenteKey || grupo.componenteKey;
+        grupo.componente = grupo.reportes[0]?.falla?.componente || grupo.componente;
+        return grupo;
+      });
+    }
+
+    async function cerrarOTConDatos(orden, datosCierre, estatusObjetivo, comentarioAuditoria) {
+      if (!esCorreoSuperAdmin() || state.role !== 'admin') {
+        throw new Error('Esta acción está restringida al administrador autorizado.');
+      }
+      if (!orden?.id) throw new Error('Falta el identificador de la OT a cerrar.');
+      const datosActualizados = importarCierresOT.construirActualizacionCierreOT(orden, datosCierre);
+      await updateDoc(doc(db, 'ordenes_trabajo', orden.id), datosActualizados);
+
+      const segId = crypto.randomUUID().replace(/-/g, '');
+      await setDoc(doc(db, 'ot_seguimiento', segId), {
+        id: segId,
+        ot_id: orden.id,
+        accion: 'ACTUALIZACIÓN',
+        usuario: auth.currentUser?.email || state.user?.email || 'Supervisor (panel)',
+        comentario: comentarioAuditoria || 'Datos de ejecución actualizados en cierre en lote.',
+        fecha: new Date().toISOString()
+      });
+
+      let resultado = await solicitarCierreBackend({
+        action: 'close',
+        ot_id: orden.id,
+        estatus: estatusObjetivo
+      });
+      resultado = await completarCierreBackend(resultado, `Cerrando ${window.etiquetasOT.folioOrden(orden)}`);
+
+      Object.assign(orden, datosActualizados, {
+        estatus: estatusObjetivo,
+        cerrada_at: resultado.cerrada_at
+      });
+      return { orden, incidenciasVinculadas: resultado.incidencias_vinculadas || 0 };
+    }
+
+    async function crearOTDesdeFallasLote(grupos, datosCierre, estatusObjetivo) {
+      if (!esCorreoSuperAdmin() || state.role !== 'admin') {
+        throw new Error('Esta acción está restringida al administrador autorizado.');
+      }
+      if (!Array.isArray(grupos) || !grupos.length) {
+        throw new Error('No hay fallas pendientes seleccionadas para generar la OT.');
+      }
+      const equipos = new Set(grupos.map((grupo) => String(grupo.unidad || '').trim().toUpperCase()));
+      if (equipos.size !== 1 || equipos.has('') || equipos.has('S/N')) {
+        throw new Error('Las fallas del grupo no pertenecen a un único equipo válido.');
+      }
+      const equipoId = [...equipos][0];
+      const pares = grupos.flatMap((grupo) => grupo.reportes.map(({ reporte, falla }) => ({ grupo, reporte, falla })));
+      if (pares.length > 400) {
+        throw new Error(`El equipo ${equipoId} supera el límite seguro de 400 incidencias por OT.`);
+      }
+
+      const reportesGrupo = [...new Map(pares.map(({ reporte }) => [String(reporte.id), reporte])).values()]
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      const coberturasActuales = await obtenerCoberturas(reportesGrupo);
+      if (pares.some(({ reporte, falla }) => coberturaFallaReporte(reporte.id, falla.firma, coberturasActuales, Boolean(falla.componenteKeyId)))) {
+        throw new Error(`Al menos una falla de ${equipoId} ya obtuvo cobertura en otra OT.`);
+      }
+
+      const idsCobertura = await Promise.all(pares.map(({ reporte, falla }) => idCoberturaFalla(reporte.id, falla.firma)));
+      const refCoberturas = idsCobertura.map((id) => doc(db, 'falla_ot_cobertura', id));
+      const idsEquivalentes = await Promise.all(pares.flatMap(({ reporte, falla }) =>
+        firmasEquivalentesPosicion(falla.firma).map((firma) => idCoberturaFalla(reporte.id, firma))));
+      const refsEquivalentes = [...new Set(idsEquivalentes)].map((id) => doc(db, 'falla_ot_cobertura', id));
+
+      const fechaActual = new Date().toISOString();
+      const otId = crypto.randomUUID().replace(/-/g, '');
+      const segId = crypto.randomUUID().replace(/-/g, '');
+      const refContador = doc(db, 'sistema', 'contadores');
+      const refOT = doc(db, 'ordenes_trabajo', otId);
+      const refSeguimiento = doc(db, 'ot_seguimiento', segId);
+      const representante = reportesGrupo[0];
+      const nombres = (valores) => [...new Set(valores)].join(' / ');
+      const fallasOT = grupos.map((grupo) => ({
+        componente: grupo.componente,
+        componenteKey: grupo.componenteKey,
+        sistema: grupo.sistema,
+        categoria: grupo.sistema,
+        itemReportado: grupo.item,
+        itemOficial: grupo.item,
+        descripcion: grupo.descripcion || grupo.item,
+        economico_componente: grupo.unidad,
+        componenteKeyId: grupo.componenteKeyId || ''
+      }));
+      const camposEjecucion = importarCierresOT.construirActualizacionCierreOT({}, datosCierre);
+
+      const creada = await runTransaction(db, async (transaction) => {
+        const existentes = await Promise.all(refsEquivalentes.map((ref) => transaction.get(ref)));
+        if (existentes.some((snapshot) => snapshot.exists())) return false;
+
+        const contador = await transaction.get(refContador);
+        const maxFolioLocal = (dashState.ordenes || []).reduce((max, orden) => {
+          if (orden.tipo_reporte === 'emergencia' || /^EMG-/i.test(String(orden.folio_ot || ''))) return max;
+          const folio = Number.parseInt(orden.folio_ot, 10);
+          return Number.isFinite(folio) ? Math.max(max, folio) : max;
+        }, 164);
+        const folioGuardado = Math.max(164, Number(contador.data()?.folio_ot_actual) || 0, Number(contador.data()?.folio_ot) || 0);
+        const nuevoFolio = Math.max(maxFolioLocal, folioGuardado) + 1;
+
+        const datosOT = {
+          id: otId,
+          folio_ot: nuevoFolio,
+          reporte_id: representante.id,
+          reporte_ids: reportesGrupo.map((reporte) => String(reporte.id)),
+          folios_checklist: reportesGrupo.map((reporte) => reporte.folio || reporte.payload?.folio || reporte.id),
+          folio_checklist: representante.folio || representante.payload?.folio || '',
+          reporte_folio: representante.folio || representante.payload?.folio || '',
+          unidad: equipoId,
+          tractoAsociado: representante.unitId || representante.payload?.unitId || '',
+          unidad_componente: nombres(grupos.map((grupo) => grupo.unidad)),
+          operador: representante.driverName || 'No especificado',
+          componente: nombres(grupos.map((grupo) => grupo.componente)),
+          sistema: nombres(grupos.map((grupo) => grupo.sistema)),
+          descripcion_falla: grupos.map((grupo) => `${window.etiquetasOT.etiquetaComponente(grupo.componente, representante.payload, grupo.unidad, grupo.componenteKey)} | ${grupo.sistema}: ${grupo.item}`).join(' ; '),
+          estatus: 'NUEVA',
+          fecha_apertura: fechaActual,
+          updated_at: fechaActual,
+          recurrencia: reportesGrupo.length,
+          cobertura_por_falla: true,
+          electromecanico: camposEjecucion.electromecanico || '',
+          proveedor_externo: '',
+          supervisor_mantenimiento: camposEjecucion.supervisor_mantenimiento || '',
+          fecha_realizacion: camposEjecucion.fecha_realizacion || null,
+          kilometraje: representante.payload?.km || '',
+          comentarios_ejecutor: camposEjecucion.comentarios_ejecutor || '',
+          ...(camposEjecucion.evidencia_cierre ? { evidencia_cierre: camposEjecucion.evidencia_cierre } : {}),
+          payload: {
+            ...representante.payload,
+            tractoAsociado: representante.unitId || representante.payload?.unitId || '',
+            report_ids: reportesGrupo.map((reporte) => String(reporte.id)),
+            cobertura_falla_keys: [...new Set(pares.map(({ falla }) => falla.firma))],
+            fallas: fallasOT
+          }
+        };
+
+        transaction.set(refContador, { folio_ot_actual: nuevoFolio }, { merge: true });
+        transaction.set(refOT, datosOT);
+        transaction.set(refSeguimiento, {
+          id: segId,
+          ot_id: otId,
+          accion: 'CREACIÓN',
+          usuario: auth.currentUser?.email || state.user?.email || 'Supervisor (panel)',
+          comentario: `OT generada en lote (importación JSON) para ${pares.length} incidencia(s) en ${grupos.length} falla(s): ${grupos.map((grupo) => `${grupo.sistema}: ${grupo.item}`).join(' ; ')}.`,
+          fecha: fechaActual
+        });
+        refCoberturas.forEach((ref, index) => {
+          const { grupo, reporte, falla } = pares[index];
+          transaction.set(ref, {
+            reporte_id: String(reporte.id),
+            folio: reporte.folio || reporte.payload?.folio || String(reporte.id),
+            ot_id: otId,
+            falla_key: falla.firma,
+            unidad: grupo.unidad,
+            componente: grupo.componente,
+            estado: 'EN_PROCESO',
+            atendido_en_bloque: false,
+            created_at: reporte.createdAt || fechaActual,
+            updated_at: fechaActual
+          });
+        });
+        return datosOT;
+      });
+
+      if (!creada) {
+        throw new Error(`Las fallas de ${equipoId} fueron asignadas concurrentemente a otra OT.`);
+      }
+
+      dashState.ordenes = [creada, ...(dashState.ordenes || [])];
+      let resultado = await solicitarCierreBackend({
+        action: 'close',
+        ot_id: creada.id,
+        estatus: estatusObjetivo
+      });
+      resultado = await completarCierreBackend(resultado, `Cerrando ${window.etiquetasOT.folioOrden(creada)}`);
+      creada.estatus = estatusObjetivo;
+      creada.cerrada_at = resultado.cerrada_at;
+      return { orden: creada, incidenciasVinculadas: resultado.incidencias_vinculadas || 0 };
+    }
+
+    function actualizarBotonConfirmarImportacion() {
+      const btn = $('importarOTConfirmar');
+      if (!btn) return;
+      const marcadas = [...document.querySelectorAll('#importarOTLista .chk-importar-ot:checked')].length;
+      btn.textContent = `Confirmar y aplicar (${marcadas})`;
+      btn.disabled = ejecucionLoteActiva || marcadas === 0;
+    }
+
+    function cerrarModalImportacionOT(forzar = false) {
+      if (ejecucionLoteActiva && !forzar) return;
+      $('modalImportarCierresOT')?.classList.add('hidden');
+      $('modalImportarCierresOT')?.classList.remove('flex');
+      planImportacionActual = null;
+      const progreso = $('importarOTProgreso');
+      if (progreso) {
+        progreso.textContent = '';
+        progreso.classList.add('hidden');
+      }
+      const input = $('inputImportarCierresOT');
+      if (input) input.value = '';
+    }
+
+    function renderVistaPreviaImportacionOT(plan, nombreArchivo) {
+      planImportacionActual = plan;
+      $('importarOTSubtitulo').textContent = `Archivo: ${nombreArchivo || 'cierres.json'} · ${plan.totales.total} registro(s) analizado(s). Ningún cambio se ha guardado en Firestore.`;
+      $('importarOTResumen').innerHTML = `
+        <span class="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-emerald-800">Cierra OT abierta: ${plan.totales.cerrarOT}</span>
+        <span class="rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-sky-800">Genera y cierra OT nueva: ${plan.totales.crearYCerrarOT}</span>
+        <span class="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-rose-800">Sin coincidencia: ${plan.totales.sinCoincidencia}</span>
+      `;
+
+      const bloques = [];
+
+      if (plan.cerrarOT.length) {
+        const filasA = plan.cerrarOT.map((item) => {
+          const folio = window.etiquetasOT.folioOrden(item.orden);
+          const reg = item.registro;
+          return `
+            <label class="flex items-start gap-3 rounded-md border border-emerald-200 bg-emerald-50/40 p-3 cursor-pointer">
+              <input type="checkbox" class="chk-importar-ot mt-1 h-4 w-4 shrink-0 accent-[#294936]" data-plan-id="${escapeHtml(item.id)}" ${item.seleccionadaPorDefecto ? 'checked' : ''}>
+              <div class="min-w-0 flex-1 text-xs">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="rounded bg-emerald-700 px-2 py-0.5 font-black text-white">${escapeHtml(folio)}</span>
+                  <strong class="text-sm text-slate-800">Unidad ${escapeHtml(reg.unidad)}</strong>
+                  <span class="rounded bg-white px-1.5 py-0.5 font-bold text-slate-600 border border-slate-200">${escapeHtml(item.orden.estatus || 'NUEVA')} → Cierre</span>
+                  <span class="text-slate-500">Fecha: <strong>${escapeHtml(reg.fechaRealizacion)}</strong></span>
+                </div>
+                <p class="mt-1 text-slate-700"><strong>OT abierta:</strong> ${escapeHtml(item.orden.sistema || 'General')} · ${escapeHtml(item.orden.descripcion_falla || '')}</p>
+                <p class="mt-0.5 text-slate-600"><strong>Ejecutor:</strong> ${escapeHtml(reg.mecanico || item.orden.electromecanico || 'Sin especificar')}${reg.supervisor ? ` · <strong>Sup.:</strong> ${escapeHtml(reg.supervisor)}` : ''}</p>
+                ${reg.comentariosEjecutor ? `<p class="mt-0.5 italic text-slate-600">“${escapeHtml(reg.comentariosEjecutor)}”</p>` : ''}
+                ${reg.evidencia ? `<p class="mt-0.5 text-slate-500"><strong>Evidencia:</strong> ${escapeHtml(reg.evidencia)}</p>` : ''}
+                ${item.aviso ? `<p class="mt-1 rounded bg-amber-100 px-2 py-0.5 font-bold text-amber-900">${escapeHtml(item.aviso)}</p>` : ''}
+              </div>
+            </label>`;
+        }).join('');
+        bloques.push(`
+          <section class="space-y-2">
+            <h3 class="text-xs font-black uppercase tracking-wide text-emerald-800">a) Cierra OT abierta existente (${plan.cerrarOT.length})</h3>
+            <div class="space-y-2">${filasA}</div>
+          </section>`);
+      }
+
+      if (plan.crearYCerrarOT.length) {
+        const filasB = plan.crearYCerrarOT.map((item) => {
+          const reg = item.registro;
+          return `
+            <label class="flex items-start gap-3 rounded-md border border-sky-200 bg-sky-50/40 p-3 cursor-pointer">
+              <input type="checkbox" class="chk-importar-ot mt-1 h-4 w-4 shrink-0 accent-[#294936]" data-plan-id="${escapeHtml(item.id)}" ${item.seleccionadaPorDefecto ? 'checked' : ''}>
+              <div class="min-w-0 flex-1 text-xs">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="rounded bg-sky-700 px-2 py-0.5 font-black text-white">OT nueva (OT-XXX)</span>
+                  <strong class="text-sm text-slate-800">Unidad ${escapeHtml(reg.unidad)}</strong>
+                  <span class="rounded bg-white px-1.5 py-0.5 font-bold text-sky-800 border border-sky-200">${item.resumenFallas.cantidadGrupos} falla(s) SIN OT · ${item.resumenFallas.cantidadFolios} folio(s)</span>
+                  <span class="text-slate-500">Fecha: <strong>${escapeHtml(reg.fechaRealizacion)}</strong></span>
+                </div>
+                <p class="mt-1 text-slate-700"><strong>Fallas a cubrir y cerrar:</strong> ${escapeHtml(item.resumenFallas.items.join(' ; '))}</p>
+                <p class="mt-0.5 text-slate-600"><strong>Ejecutor:</strong> ${escapeHtml(reg.mecanico || 'Sin especificar')}${reg.supervisor ? ` · <strong>Sup.:</strong> ${escapeHtml(reg.supervisor)}` : ''}</p>
+                ${reg.comentariosEjecutor ? `<p class="mt-0.5 italic text-slate-600">“${escapeHtml(reg.comentariosEjecutor)}”</p>` : ''}
+                ${reg.evidencia ? `<p class="mt-0.5 text-slate-500"><strong>Evidencia:</strong> ${escapeHtml(reg.evidencia)}</p>` : ''}
+              </div>
+            </label>`;
+        }).join('');
+        bloques.push(`
+          <section class="space-y-2">
+            <h3 class="text-xs font-black uppercase tracking-wide text-sky-800">b) Genera y cierra OT nueva desde fallas SIN OT (${plan.crearYCerrarOT.length})</h3>
+            <div class="space-y-2">${filasB}</div>
+          </section>`);
+      }
+
+      if (plan.sinCoincidencia.length) {
+        const filasC = plan.sinCoincidencia.map((item) => {
+          const reg = item.registro;
+          return `
+            <div class="rounded-md border border-rose-200 bg-rose-50/50 p-3 text-xs">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="rounded bg-rose-700 px-2 py-0.5 font-black text-white">Sin coincidencia</span>
+                <strong class="text-sm text-slate-800">Unidad ${escapeHtml(reg.unidad || reg.unidadOriginal || 'S/N')}</strong>
+                <span class="text-slate-500">Fila #${item.indice + 1}</span>
+                ${reg.fechaRealizacion ? `<span class="text-slate-500">· Fecha: ${escapeHtml(reg.fechaRealizacion)}</span>` : ''}
+              </div>
+              <p class="mt-1 font-bold text-rose-800">${escapeHtml(item.motivo)}</p>
+              <p class="mt-0.5 text-slate-600"><strong>Criterios:</strong> ${escapeHtml([...reg.palabrasClave, ...reg.sistemas].join(', ') || 'Sin criterios')}${reg.mecanico ? ` · <strong>Mecánico:</strong> ${escapeHtml(reg.mecanico)}` : ''}</p>
+              ${reg.comentariosEjecutor ? `<p class="mt-0.5 italic text-slate-500">“${escapeHtml(reg.comentariosEjecutor)}”</p>` : ''}
+            </div>`;
+        }).join('');
+        bloques.push(`
+          <section class="space-y-2">
+            <h3 class="text-xs font-black uppercase tracking-wide text-rose-800">c) Sin coincidencia — solo informativo (${plan.sinCoincidencia.length})</h3>
+            <div class="space-y-2">${filasC}</div>
+          </section>`);
+      }
+
+      const lista = $('importarOTLista');
+      lista.innerHTML = bloques.join('') || '<p class="text-sm font-bold text-slate-500">No se encontraron elementos para mostrar.</p>';
+      lista.querySelectorAll('.chk-importar-ot').forEach((chk) => {
+        chk.addEventListener('change', actualizarBotonConfirmarImportacion);
+      });
+      actualizarBotonConfirmarImportacion();
+      $('modalImportarCierresOT').classList.remove('hidden');
+      $('modalImportarCierresOT').classList.add('flex');
+    }
+
+    $('btnImportarCierresOT')?.addEventListener('click', () => {
+      if (!esCorreoSuperAdmin() || state.role !== 'admin') {
+        showToast('Esta acción está restringida al administrador autorizado.');
+        return;
+      }
+      $('inputImportarCierresOT')?.click();
+    });
+
+    $('inputImportarCierresOT')?.addEventListener('change', async (event) => {
+      const archivo = event.target.files?.[0];
+      if (!archivo) return;
+      if (!esCorreoSuperAdmin() || state.role !== 'admin') {
+        event.target.value = '';
+        showToast('Esta acción está restringida al administrador autorizado.');
+        return;
+      }
+      try {
+        showToast('Analizando archivo JSON contra OTs abiertas y fallas SIN OT...');
+        const texto = await archivo.text();
+        const registros = importarCierresOT.extraerRegistrosJsonCierres(texto);
+        const ordenes = await obtenerOrdenes(true);
+        const gruposPendientes = await obtenerGruposPendientesParaImportacion();
+        const plan = importarCierresOT.planearImportacionCierresOT({
+          registros,
+          ordenesAbiertas: ordenes,
+          gruposPendientes
+        });
+        renderVistaPreviaImportacionOT(plan, archivo.name);
+      } catch (error) {
+        console.error('Error al analizar JSON de cierres OT:', error);
+        showToast(error.message || 'No se pudo leer el archivo JSON.');
+        event.target.value = '';
+      }
+    });
+
+    $('importarOTMarcarTodas')?.addEventListener('click', () => {
+      document.querySelectorAll('#importarOTLista .chk-importar-ot').forEach((chk) => { chk.checked = true; });
+      actualizarBotonConfirmarImportacion();
+    });
+    $('importarOTDesmarcarTodas')?.addEventListener('click', () => {
+      document.querySelectorAll('#importarOTLista .chk-importar-ot').forEach((chk) => { chk.checked = false; });
+      actualizarBotonConfirmarImportacion();
+    });
+    $('importarOTClose')?.addEventListener('click', () => cerrarModalImportacionOT());
+    $('importarOTCancelar')?.addEventListener('click', () => cerrarModalImportacionOT());
+    $('modalImportarCierresOT')?.addEventListener('click', (event) => {
+      if (event.target === $('modalImportarCierresOT')) cerrarModalImportacionOT();
+    });
+
+    $('importarOTConfirmar')?.addEventListener('click', async () => {
+      if (!esCorreoSuperAdmin() || state.role !== 'admin') {
+        showToast('Esta acción está restringida al administrador autorizado.');
+        return;
+      }
+      if (!planImportacionActual || ejecucionLoteActiva) return;
+
+      const idsMarcados = new Set(
+        [...document.querySelectorAll('#importarOTLista .chk-importar-ot:checked')].map((chk) => chk.dataset.planId)
+      );
+      const seleccionados = [
+        ...planImportacionActual.cerrarOT.filter((item) => idsMarcados.has(item.id)),
+        ...planImportacionActual.crearYCerrarOT.filter((item) => idsMarcados.has(item.id))
+      ];
+      if (!seleccionados.length) return;
+
+      const estatusObjetivo = $('importarOTEstatus')?.value || 'CERRADA';
+      const progreso = $('importarOTProgreso');
+      ejecucionLoteActiva = true;
+      actualizarBotonConfirmarImportacion();
+      if (progreso) {
+        progreso.classList.remove('hidden');
+        progreso.textContent = `Procesando 0 de ${seleccionados.length} registro(s)...`;
+      }
+
+      let cerradas = 0;
+      let creadasYCerradas = 0;
+      const errores = [];
+
+      try {
+        for (let i = 0; i < seleccionados.length; i += 1) {
+          const item = seleccionados[i];
+          const etiqueta = item.tipo === 'cerrar_ot'
+            ? `${window.etiquetasOT.folioOrden(item.orden)} (Unidad ${item.registro.unidad})`
+            : `OT nueva (Unidad ${item.registro.unidad})`;
+          if (progreso) {
+            progreso.textContent = `Procesando ${i + 1} de ${seleccionados.length}: ${etiqueta}...`;
+          }
+          try {
+            if (item.tipo === 'cerrar_ot') {
+              await cerrarOTConDatos(
+                item.orden,
+                item.registro,
+                estatusObjetivo,
+                `Cierre importado desde JSON (${item.registro.fechaRealizacion}).`
+              );
+              cerradas += 1;
+            } else {
+              await crearOTDesdeFallasLote(item.grupos, item.registro, estatusObjetivo);
+              creadasYCerradas += 1;
+            }
+          } catch (error) {
+            console.error(`Error en importación lote (${etiqueta}):`, error);
+            errores.push(`${etiqueta}: ${error.message || 'Error desconocido'}`);
+          }
+        }
+
+        renderDashboard();
+        await Promise.all([cargarOrdenes(true), cargarFallas()]);
+
+        const resumen = `Lote aplicado: ${cerradas} OT(s) abierta(s) cerrada(s), ${creadasYCerradas} OT(s) nueva(s) generada(s) y cerrada(s).`;
+        if (errores.length) {
+          if (progreso) {
+            progreso.textContent = `${resumen} Con ${errores.length} error(es): ${errores.join(' | ')}`;
+          }
+          showToast(`${resumen} Revisa los ${errores.length} error(es) en el modal.`);
+        } else {
+          ejecucionLoteActiva = false;
+          cerrarModalImportacionOT(true);
+          showToast(resumen);
+        }
+      } finally {
+        ejecucionLoteActiva = false;
+        actualizarBotonConfirmarImportacion();
+      }
+    });
+
+    function cerrarModalCerrarSeleccionadas(forzar = false) {
+      if (ejecucionLoteActiva && !forzar) return;
+      $('modalCerrarSeleccionadasOT')?.classList.add('hidden');
+      $('modalCerrarSeleccionadasOT')?.classList.remove('flex');
+      const progreso = $('cerrarSelProgreso');
+      if (progreso) {
+        progreso.textContent = '';
+        progreso.classList.add('hidden');
+      }
+    }
+
+    $('btnCerrarSeleccionadasOT')?.addEventListener('click', () => {
+      if (!esCorreoSuperAdmin() || state.role !== 'admin') {
+        showToast('Esta acción está restringida al administrador autorizado.');
+        return;
+      }
+      const ordenesObjetivo = (dashState.ordenes || []).filter((orden) =>
+        selectedOtIds.has(String(orden.id || '')) && !ESTATUS_REALIZADA.has(sinAcentos(orden.estatus || 'NUEVA'))
+      );
+      if (!ordenesObjetivo.length) {
+        showToast('Selecciona al menos una OT abierta.');
+        return;
+      }
+
+      const form = $('cerrarSelForm');
+      form.reset();
+      form.elements.estatus.value = 'CERRADA';
+      form.elements.fecha_realizacion.value = importarCierresOT.fechaHoyLocalMX();
+      form.elements.conservar_mecanico.checked = true;
+
+      $('cerrarSelTitulo').textContent = `Cerrar ${ordenesObjetivo.length} OT${ordenesObjetivo.length === 1 ? '' : 's'} seleccionada${ordenesObjetivo.length === 1 ? '' : 's'}`;
+      $('cerrarSelResumen').innerHTML = `
+        <p class="font-bold text-slate-700">Se cerrarán las siguientes OTs abiertas:</p>
+        <div class="mt-1.5 flex flex-wrap gap-1.5">
+          ${ordenesObjetivo.map((o) => `<span class="rounded bg-orange-100 px-2 py-0.5 font-black text-[#7c2d12]">${escapeHtml(window.etiquetasOT.folioOrden(o))} · ${escapeHtml(String(o.unidad || 'N/A'))}</span>`).join('')}
+        </div>`;
+      $('cerrarSelConfirmar').textContent = `Cerrar ${ordenesObjetivo.length} OT${ordenesObjetivo.length === 1 ? '' : 's'}`;
+      $('modalCerrarSeleccionadasOT').classList.remove('hidden');
+      $('modalCerrarSeleccionadasOT').classList.add('flex');
+    });
+
+    $('cerrarSelClose')?.addEventListener('click', () => cerrarModalCerrarSeleccionadas());
+    $('cerrarSelCancelar')?.addEventListener('click', () => cerrarModalCerrarSeleccionadas());
+    $('modalCerrarSeleccionadasOT')?.addEventListener('click', (event) => {
+      if (event.target === $('modalCerrarSeleccionadasOT')) cerrarModalCerrarSeleccionadas();
+    });
+
+    $('cerrarSelForm')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!esCorreoSuperAdmin() || state.role !== 'admin') {
+        showToast('Esta acción está restringida al administrador autorizado.');
+        return;
+      }
+      if (ejecucionLoteActiva) return;
+
+      const ordenesObjetivo = (dashState.ordenes || []).filter((orden) =>
+        selectedOtIds.has(String(orden.id || '')) && !ESTATUS_REALIZADA.has(sinAcentos(orden.estatus || 'NUEVA'))
+      );
+      if (!ordenesObjetivo.length) {
+        cerrarModalCerrarSeleccionadas(true);
+        return;
+      }
+
+      const form = event.target;
+      const estatusObjetivo = form.elements.estatus.value || 'CERRADA';
+      const datosCierre = {
+        fechaRealizacion: form.elements.fecha_realizacion.value,
+        mecanico: form.elements.electromecanico.value,
+        conservarMecanicoSiVacio: form.elements.conservar_mecanico.checked,
+        supervisor: form.elements.supervisor_mantenimiento.value,
+        comentariosEjecutor: form.elements.comentarios_ejecutor.value
+      };
+
+      const btnConfirmar = $('cerrarSelConfirmar');
+      const progreso = $('cerrarSelProgreso');
+      ejecucionLoteActiva = true;
+      btnConfirmar.disabled = true;
+      if (progreso) {
+        progreso.classList.remove('hidden');
+        progreso.textContent = `Cerrando 0 de ${ordenesObjetivo.length} OT(s)...`;
+      }
+
+      let cerradas = 0;
+      const errores = [];
+
+      try {
+        for (let i = 0; i < ordenesObjetivo.length; i += 1) {
+          const orden = ordenesObjetivo[i];
+          const folio = window.etiquetasOT.folioOrden(orden);
+          if (progreso) progreso.textContent = `Cerrando ${i + 1} de ${ordenesObjetivo.length}: ${folio}...`;
+          try {
+            await cerrarOTConDatos(
+              orden,
+              datosCierre,
+              estatusObjetivo,
+              `Cierre múltiple en lote (${datosCierre.fechaRealizacion || importarCierresOT.fechaHoyLocalMX()}).`
+            );
+            selectedOtIds.delete(String(orden.id || ''));
+            cerradas += 1;
+          } catch (error) {
+            console.error(`Error al cerrar ${folio} en lote:`, error);
+            errores.push(`${folio}: ${error.message || 'Error desconocido'}`);
+          }
+        }
+
+        renderDashboard();
+        await Promise.all([cargarOrdenes(true), cargarFallas()]);
+
+        if (errores.length) {
+          if (progreso) {
+            progreso.textContent = `Se cerraron ${cerradas} OT(s) con ${errores.length} error(es): ${errores.join(' | ')}`;
+          }
+          showToast(`Se cerraron ${cerradas} OT(s) con ${errores.length} error(es).`);
+        } else {
+          ejecucionLoteActiva = false;
+          cerrarModalCerrarSeleccionadas(true);
+          showToast(`${cerradas} OT(s) cerrada(s) correctamente.`);
+        }
+      } finally {
+        ejecucionLoteActiva = false;
+        btnConfirmar.disabled = false;
+        actualizarEstadoSeleccionOTs();
+      }
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      if (!$('modalImportarCierresOT')?.classList.contains('hidden')) cerrarModalImportacionOT();
+      if (!$('modalCerrarSeleccionadasOT')?.classList.contains('hidden')) cerrarModalCerrarSeleccionadas();
     });
 
     // ===== Dashboard de métricas =====
