@@ -95,32 +95,70 @@ service cloud.firestore {
         && request.resource.data.actualizadoEn is string;
     }
 
+    function optionalDescargaString(d, field, maxLength) {
+      return !(field in d) || (d[field] is string && d[field].size() <= maxLength);
+    }
+
+    function optionalDescargaSignature(d, field) {
+      return !(field in d)
+        || d[field] == null
+        || (d[field] is string
+          && d[field].size() <= 150000
+          && (d[field] == '' || d[field].matches('^data:image/(png|jpeg|webp);base64,.*')));
+    }
+
     function validDescargaEvaluation(evaluationId) {
-      return request.resource.data.keys().hasAll([
+      let d = request.resource.data;
+      return d.keys().hasAll([
           'folio', 'operador', 'fecha', 'granja', 'economico',
           'calificacion', 'resultado', 'observaciones', 'respuestas',
           'evaluador', 'timestamp'
         ])
-        && request.resource.data.keys().hasOnly([
+        && d.keys().hasOnly([
           'folio', 'operador', 'fecha', 'granja', 'economico',
           'calificacion', 'resultado', 'observaciones', 'respuestas',
-          'evaluador', 'evaluadorEmail', 'timestamp'
+          'evaluador', 'evaluadorEmail', 'timestamp',
+          'versionFormato', 'configuracion', 'tracto', 'tolva1', 'tolva2',
+          'horaInicio', 'horaFin', 'duracionMinutos', 'presionHidraulicaPsi',
+          'condicionSellos', 'condicionLimpieza', 'condicionHumedad',
+          'fallaCritica', 'fallasCriticas',
+          'firmaEvaluador', 'firmaOperador', 'fechaCompromisoReevaluacion'
         ])
-        && request.resource.data.folio == evaluationId
-        && request.resource.data.operador is string
-        && request.resource.data.fecha is string
-        && request.resource.data.granja is string
-        && request.resource.data.economico is string
-        && request.resource.data.calificacion is number
-        && request.resource.data.calificacion >= 0
-        && request.resource.data.calificacion <= 100
-        && request.resource.data.resultado in ['PENDIENTE', 'APTO (APROBADO)', 'NO APTO']
-        && request.resource.data.observaciones is string
-        && request.resource.data.respuestas is map
-        && request.resource.data.evaluador is string
-        && (!request.resource.data.keys().hasAny(['evaluadorEmail'])
-          || request.resource.data.evaluadorEmail == request.auth.token.email.lower())
-        && request.resource.data.timestamp is string;
+        && d.folio == evaluationId && d.folio is string && d.folio.size() <= 128
+        && d.operador is string && d.operador.size() <= 200
+        && d.fecha is string && d.fecha.size() <= 40
+        && d.granja is string && d.granja.size() <= 200
+        && d.economico is string && d.economico.size() <= 200
+        && d.calificacion is number
+        && d.calificacion >= 0
+        && d.calificacion <= 100
+        && d.resultado in ['PENDIENTE', 'APTO (APROBADO)', 'NO APTO', 'NO APTO (FALLA CRÍTICA)']
+        && d.observaciones is string && d.observaciones.size() <= 4000
+        && d.respuestas is map && d.respuestas.size() <= 30
+        && d.evaluador is string && d.evaluador.size() <= 200
+        && (!d.keys().hasAny(['evaluadorEmail'])
+          || d.evaluadorEmail == request.auth.token.email.lower())
+        && d.timestamp is string && d.timestamp.size() <= 40
+        && (!('versionFormato' in d) || d.versionFormato in ['v1', 'v2'])
+        && (!('configuracion' in d) || d.configuracion in ['', 'Full', 'Sencillo'])
+        && optionalDescargaString(d, 'tracto', 60)
+        && optionalDescargaString(d, 'tolva1', 60)
+        && optionalDescargaString(d, 'tolva2', 60)
+        && optionalDescargaString(d, 'horaInicio', 10)
+        && optionalDescargaString(d, 'horaFin', 10)
+        && (!('duracionMinutos' in d) || d.duracionMinutos == null
+          || (d.duracionMinutos is number && d.duracionMinutos >= 0 && d.duracionMinutos <= 1440))
+        && (!('presionHidraulicaPsi' in d) || d.presionHidraulicaPsi == null
+          || (d.presionHidraulicaPsi is number && d.presionHidraulicaPsi >= 0 && d.presionHidraulicaPsi <= 10000))
+        && optionalDescargaString(d, 'condicionSellos', 80)
+        && optionalDescargaString(d, 'condicionLimpieza', 80)
+        && optionalDescargaString(d, 'condicionHumedad', 80)
+        && (!('fallaCritica' in d) || d.fallaCritica is bool)
+        && (!('fallasCriticas' in d) || (d.fallasCriticas is list && d.fallasCriticas.size() <= 10))
+        && (!d.get('fallaCritica', false) || d.resultado == 'NO APTO (FALLA CRÍTICA)')
+        && optionalDescargaSignature(d, 'firmaEvaluador')
+        && optionalDescargaSignature(d, 'firmaOperador')
+        && optionalDescargaString(d, 'fechaCompromisoReevaluacion', 20);
     }
 
     function validConduccionEvaluation(evaluationId) {

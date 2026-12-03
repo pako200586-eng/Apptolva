@@ -88,3 +88,50 @@ test('mantiene registros locales y reporta errores de Firestore', async () => {
   assert.equal(env.warnings.length, 1);
   assert.match(message, /Subidas a Firestore: 0 \(ya existentes: 0, errores: 1\)/);
 });
+
+test('importa evaluación de Descarga v2 con falla crítica, trazabilidad y firmas válidas', async () => {
+  const env = environment();
+  const firma = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB';
+  const descargaV2 = {
+    folio: 'DESC-999001-ABCD',
+    tipoEvaluacion: 'Descarga',
+    operador: 'PEDRO GOMEZ',
+    fecha: '2026-12-02',
+    granja: 'GRANJA 12',
+    economico: 'TR:14120 / T1:T-1 / T2:T-2',
+    configuracion: 'Full',
+    tracto: '14120',
+    tolva1: 'T-1',
+    tolva2: 'T-2',
+    horaInicio: '09:00',
+    horaFin: '09:42',
+    duracionMinutos: 42,
+    presionHidraulicaPsi: 1900,
+    condicionSellos: 'Íntegros',
+    condicionLimpieza: 'Limpia',
+    condicionHumedad: 'Seca',
+    calificacion: 96,
+    resultado: 'NO APTO (FALLA CRÍTICA)',
+    fallaCritica: true,
+    fallasCriticas: ['s1_7'],
+    observaciones: 'No verificó cables aéreos.',
+    respuestas: { s1_1: 'SI', s1_7: 'NO' },
+    firmaEvaluador: firma,
+    firmaOperador: firma,
+    fechaCompromisoReevaluacion: '2026-12-09',
+    versionFormato: 'v2'
+  };
+  env.context.restaurarJSON({ target: { files: [{ contents: JSON.stringify([descargaV2]) }] } });
+  const message = await env.result;
+  const saved = env.writes.get('evaluaciones_descarga/DESC-999001-ABCD');
+  assert.equal(saved.resultado, 'NO APTO (FALLA CRÍTICA)');
+  assert.equal(saved.fallaCritica, true);
+  assert.deepEqual([...saved.fallasCriticas], ['s1_7']);
+  assert.equal(saved.configuracion, 'Full');
+  assert.equal(saved.duracionMinutos, 42);
+  assert.equal(saved.presionHidraulicaPsi, 1900);
+  assert.equal(saved.firmaEvaluador, firma);
+  assert.equal(saved.firmaOperador, firma);
+  assert.equal(saved.fechaCompromisoReevaluacion, '2026-12-09');
+  assert.match(message, /Subidas a Firestore: 1 \(ya existentes: 0, errores: 0\)/);
+});

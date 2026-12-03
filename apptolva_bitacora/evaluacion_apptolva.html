@@ -2687,6 +2687,15 @@ body.auth-pending { visibility: hidden; }
     setPersistence, signInWithEmailAndPassword
   } from "./js/firebase-sdk.js";
   import { leerPerfil, validarEntrada, validarEspacio } from "./js/controlSesion.js";
+  import {
+    RESULTADO_FALLA_CRITICA,
+    calcularDuracionMinutos,
+    calcularEvaluacionDescarga,
+    esEvaluacionHistoricaV1,
+    esResultadoAptoDescarga,
+    normalizarFirmaDataUrl,
+    obtenerSeccionesDescarga
+  } from "./js/evaluacionDescarga.js";
 
   const firebaseConfig = getFirebaseConfig();
   const app = initializeApp(firebaseConfig);
@@ -3053,9 +3062,7 @@ if (urlParams.get('panel') === 'admin') {
           registro.aspirante = item.aspirante || item.operador || "—";
           registro.master = nombreVisibleMaster(item);
           registro.score = Number(item.score != null ? item.score : item.calificacion) || 0;
-          registro.apto = item.apto != null
-            ? item.apto
-            : item.resultado === "APTO" || item.resultado === "APTO (APROBADO)";
+          registro.apto = esResultadoAptoDescarga(item.resultado, item.apto);
           registro.centro = item.centro || item.granja || "Granja";
           registro.unidad_neg = item.unidad_neg || item.economico || "Tolva";
         }
@@ -4085,57 +4092,54 @@ document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'))
     const opFecha = item.fecha || '--';
     const opGranja = item.centro || item.granja || '--';
     const opEco = item.unidad_neg || item.economico || '--';
-    const opScore = Number(item.score != null ? item.score : item.calificacion) || 0;
-    const esApto = item.apto != null
-      ? Boolean(item.apto)
-      : item.resultado === 'APTO' || item.resultado === 'APTO (APROBADO)';
     const masterNombre = item.master || item.evaluadorNombre || item.evaluador || 'Máster';
     const observaciones = item.observaciones || item.obs || 'Sin observaciones registradas.';
     const respuestas = item.radios || item.respuestas || item.fullState?.radios || item.checklist || {};
-    const seccionesOficiales = [
-      {
-        nombre: '1. Llegada y Posicionamiento',
-        puntos: 20,
-        criterios: [
-          { id: 's1_1', descripcion: 'Confirma con encargado el silo correcto (Evita mezcla)', puntos: 5 },
-          { id: 's1_2', descripcion: 'Alineación correcta del tubo sin forzarse', puntos: 5 },
-          { id: 's1_3', descripcion: 'Verifica tapa del silo abierta y limpia', puntos: 5 },
-          { id: 's1_4', descripcion: 'Coloca conos de seguridad o delimita área', puntos: 5 }
-        ]
-      },
-      {
-        nombre: '2. Preparación Mecánica y EPP',
-        puntos: 20,
-        criterios: [
-          { id: 's2_1', descripcion: 'Uso de EPP completo (Casco, lentes, botas, etc.)', puntos: 5 },
-          { id: 's2_2', descripcion: 'Revisión de mangueras hidráulicas antes de conectar', puntos: 5 },
-          { id: 's2_3', descripcion: 'Conexión suave de Toma de Fuerza (PTO)', puntos: 5 },
-          { id: 's2_4', descripcion: 'Ajuste de RPM correctas (No sobre-revoluciona)', puntos: 5 }
-        ]
-      },
-      {
-        nombre: '3. Operación de Descarga',
-        puntos: 40,
-        criterios: [
-          { id: 's3_1', descripcion: 'Apertura secuencial de compuertas (evita atascos)', puntos: 10 },
-          { id: 's3_2', descripcion: 'Monitoreo auditivo del sistema (ruidos extraños)', puntos: 10 },
-          { id: 's3_3', descripcion: 'Control de flujo para no ahogar el sistema', puntos: 10 },
-          { id: 's3_4', descripcion: 'Verificación visual de compartimentos vacíos', puntos: 10 }
-        ]
-      },
-      {
-        nombre: '4. Limpieza y Salida',
-        puntos: 20,
-        criterios: [
-          { id: 's4_1', descripcion: 'Realiza barrido final del tubo (sistema vacío)', puntos: 5 },
-          { id: 's4_2', descripcion: 'Desconecta PTO y baja RPM antes de apagar', puntos: 5 },
-          { id: 's4_3', descripcion: 'Asegura el tubo en su base (candado/seguro)', puntos: 5 },
-          { id: 's4_4', descripcion: 'Entrega documentación completa y limpia zona', puntos: 5 }
-        ]
-      }
-    ];
-    const htmlSecciones = seccionesOficiales.map(seccion => {
-      const filas = seccion.criterios.map(criterio => {
+
+    const esHistoricaV1 = esEvaluacionHistoricaV1(item);
+    const resumenCalc = calcularEvaluacionDescarga(respuestas, { soloV1: esHistoricaV1 });
+    const opScore = item.score != null || item.calificacion != null
+      ? Number(item.score != null ? item.score : item.calificacion) || 0
+      : resumenCalc.pct;
+    const resultadoTexto = item.resultado || resumenCalc.estado || (esResultadoAptoDescarga(item.resultado, item.apto) ? 'APTO (APROBADO)' : 'NO APTO');
+    const esFallaCritica = resultadoTexto === RESULTADO_FALLA_CRITICA || Boolean(item.fallaCritica) || (!esHistoricaV1 && resumenCalc.fallaCritica);
+    const esApto = !esFallaCritica && esResultadoAptoDescarga(resultadoTexto, item.apto);
+    const statusClass = resultadoTexto === 'PENDIENTE' ? 'pend' : (esFallaCritica ? 'critica' : (esApto ? 'apto' : 'no-apto'));
+
+    const fallasCriticasIds = Array.isArray(item.fallasCriticas) && item.fallasCriticas.length > 0
+      ? item.fallasCriticas
+      : (!esHistoricaV1 ? resumenCalc.fallasCriticas : []);
+
+    const configuracion = item.configuracion || '';
+    const tracto = item.tracto || '';
+    const tolva1 = item.tolva1 || '';
+    const tolva2 = configuracion === 'Sencillo' ? 'N/A' : (item.tolva2 || '');
+    const horaInicio = item.horaInicio || '';
+    const horaFin = item.horaFin || '';
+    const duracionMin = item.duracionMinutos != null
+      ? item.duracionMinutos
+      : calcularDuracionMinutos(horaInicio, horaFin);
+    const horarioTexto = (horaInicio || horaFin)
+      ? `${horaInicio || '--:--'} - ${horaFin || '--:--'}${duracionMin != null ? ` (${duracionMin} min)` : ''}`
+      : '--';
+    const presionTexto = item.presionHidraulicaPsi != null && item.presionHidraulicaPsi !== ''
+      ? `${item.presionHidraulicaPsi} PSI`
+      : '--';
+    const condicionesTexto = [
+      item.condicionSellos ? `Sellos: ${item.condicionSellos}` : '',
+      item.condicionLimpieza ? `Limpieza: ${item.condicionLimpieza}` : '',
+      item.condicionHumedad ? `Humedad: ${item.condicionHumedad}` : ''
+    ].filter(Boolean).join(' · ') || '--';
+
+    const fechaReeval = item.fechaCompromisoReevaluacion || '';
+    const mostrarPlanReeval = Boolean(fechaReeval) || (!esHistoricaV1 && (!esApto || opScore < 85) && resultadoTexto !== 'PENDIENTE');
+    const firmaEvaluador = normalizarFirmaDataUrl(item.firmaEvaluador);
+    const firmaOperador = normalizarFirmaDataUrl(item.firmaOperador);
+
+    const seccionesOficiales = obtenerSeccionesDescarga({ soloV1: esHistoricaV1 });
+    const renderSeccionHtml = (seccion, idx) => {
+      const secRes = resumenCalc.secciones[idx];
+      const filas = seccion.items.map(criterio => {
         const respuesta = String(respuestas[criterio.id] || '').trim().toUpperCase();
         let badge = '<span class="answer unanswered">--</span>';
         if (respuesta === 'SI' || respuesta === 'SÍ') {
@@ -4145,24 +4149,58 @@ document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'))
         } else if (respuesta === 'NA' || respuesta === 'N/A') {
           badge = '<span class="answer na">N/A</span>';
         }
+        const tagCritico = !esHistoricaV1 && criterio.critico
+          ? ' <span class="crit-tag">CRÍTICO</span>'
+          : '';
 
         return `
-          <tr>
-            <td>${escaparHTMLDocumento(criterio.descripcion)}</td>
-            <td class="points">${criterio.puntos} pts</td>
+          <tr class="${!esHistoricaV1 && criterio.critico ? 'crit-row' : ''}">
+            <td>${escaparHTMLDocumento(criterio.desc)}${tagCritico}</td>
+            <td class="points">${criterio.pts} pts</td>
             <td class="result">${badge}</td>
           </tr>`;
       }).join('');
 
+      const subtotalTexto = secRes ? `${secRes.ganados} / ${secRes.aplicables} pts` : `${seccion.pts} pts`;
       return `
         <section class="criteria-section">
-          <h2><span>${escaparHTMLDocumento(seccion.nombre)}</span><span>${seccion.puntos} pts</span></h2>
+          <h2><span>${escaparHTMLDocumento(seccion.titulo)}</span><span>${subtotalTexto}</span></h2>
           <table>
             <thead><tr><th>Criterio oficial</th><th>Puntaje</th><th>Resultado</th></tr></thead>
             <tbody>${filas}</tbody>
           </table>
         </section>`;
-    }).join('');
+    };
+
+    const htmlPag1Secciones = [renderSeccionHtml(seccionesOficiales[0], 0), renderSeccionHtml(seccionesOficiales[1], 1)].join('');
+    const htmlPag2Secciones = [renderSeccionHtml(seccionesOficiales[2], 2), renderSeccionHtml(seccionesOficiales[3], 3)].join('');
+
+    const bloqueTrazabilidadHtml = esHistoricaV1 ? '' : `
+      <section class="tech-grid">
+        <div><span class="label">Configuración</span><span class="value">${escaparHTMLDocumento(configuracion || '--')}</span></div>
+        <div><span class="label">Tracto / Tolva 1 / Tolva 2</span><span class="value">${escaparHTMLDocumento([tracto || '--', tolva1 || '--', tolva2 || '--'].join(' / '))}</span></div>
+        <div><span class="label">Horario y duración</span><span class="value">${escaparHTMLDocumento(horarioTexto)}</span></div>
+        <div><span class="label">Presión hidráulica</span><span class="value">${escaparHTMLDocumento(presionTexto)}</span></div>
+        <div class="span-2"><span class="label">Condición de sellos / limpieza / humedad</span><span class="value">${escaparHTMLDocumento(condicionesTexto)}</span></div>
+      </section>`;
+
+    const alertaCriticaHtml = esFallaCritica
+      ? `<div class="critical-alert">FALLA CRÍTICA ELIMINATORIA${fallasCriticasIds.length ? `: ${escaparHTMLDocumento(fallasCriticasIds.map(id => id.toUpperCase()).join(', '))}` : ''} — Dictamen automático NO APTO aunque el puntaje supere el 80%.</div>`
+      : '';
+
+    const bloqueReevalHtml = mostrarPlanReeval ? `
+      <section class="reeval-box">
+        <span class="label">Plan de re-evaluación (No Apto o calificación menor a 85%)</span>
+        <div class="value">Fecha compromiso de re-evaluación: ${escaparHTMLDocumento(fechaReeval || 'Por definir')}</div>
+      </section>` : '';
+
+    const renderHeader = (pagina) => `
+      <header class="header">
+        <div class="folio">Folio: ${escaparHTMLDocumento(folio)}<br><small>Página ${pagina} de 2</small></div>
+        <div class="logo">GRUPO BACHOCO</div>
+        <div class="subtitle">Evaluación Oficial - Descarga de Tolvas${esHistoricaV1 ? ' (Registro Histórico 16 Criterios)' : ''}</div>
+      </header>`;
+
     const win = window.open('', '_blank');
     if (!win) {
       alert('Permite las ventanas emergentes para imprimir la evaluación de Descarga.');
@@ -4175,66 +4213,91 @@ document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'))
   <meta charset="UTF-8">
   <title>Evaluación Oficial Descarga - ${escaparHTMLDocumento(folio)}</title>
   <style>
-    @page { size: letter portrait; margin: 12mm 15mm; }
+    @page { size: letter portrait; margin: 10mm 13mm; }
     * { box-sizing: border-box; font-family: Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    body { margin: 0; padding: 15px; color: #1e293b; font-size: 11px; }
-    .header { position: relative; text-align: center; border-bottom: 3px solid #F26522; padding-bottom: 8px; margin-bottom: 12px; }
-    .logo { color: #F26522; font-weight: 900; font-size: 24px; letter-spacing: 1px; }
-    .subtitle { margin-top: 3px; color: #475569; font-size: 12px; font-weight: bold; text-transform: uppercase; }
-    .folio { position: absolute; right: 0; top: 0; padding: 4px 8px; border: 1px solid #cbd5e1; background: #f1f5f9; font-weight: bold; }
-    .data-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; padding: 10px; border: 1px solid #e2e8f0; background: #f8fafc; }
-    .label { display: block; margin-bottom: 2px; color: #64748b; font-size: 9px; font-weight: bold; text-transform: uppercase; }
-    .value { color: #0f172a; font-weight: bold; }
-    .criteria-section { margin-top: 8px; border: 1px solid #cbd5e1; page-break-inside: avoid; }
-    .criteria-section h2 { display: flex; justify-content: space-between; margin: 0; padding: 5px 8px; background: #334155; color: white; font-size: 10px; }
-    .criteria-section h2 span:last-child { color: #cbd5e1; }
+    body { margin: 0; padding: 12px; color: #1e293b; font-size: 10.5px; }
+    .print-page { page-break-after: always; }
+    .print-page:last-child { page-break-after: auto; }
+    .header { position: relative; text-align: center; border-bottom: 3px solid #F26522; padding-bottom: 6px; margin-bottom: 10px; }
+    .logo { color: #F26522; font-weight: 900; font-size: 21px; letter-spacing: 1px; }
+    .subtitle { margin-top: 2px; color: #475569; font-size: 11px; font-weight: bold; text-transform: uppercase; }
+    .folio { position: absolute; right: 0; top: 0; padding: 4px 8px; border: 1px solid #cbd5e1; background: #f1f5f9; font-weight: bold; text-align: right; font-size: 9.5px; }
+    .data-grid, .tech-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin-bottom: 8px; padding: 8px 10px; border: 1px solid #e2e8f0; background: #f8fafc; }
+    .tech-grid .span-2 { grid-column: span 2; }
+    .label { display: block; margin-bottom: 1.5px; color: #64748b; font-size: 8.5px; font-weight: bold; text-transform: uppercase; }
+    .value { color: #0f172a; font-weight: bold; font-size: 10px; }
+    .criteria-section { margin-top: 7px; border: 1px solid #cbd5e1; page-break-inside: avoid; }
+    .criteria-section h2 { display: flex; justify-content: space-between; margin: 0; padding: 4.5px 8px; background: #334155; color: white; font-size: 9.5px; }
+    .criteria-section h2 span:last-child { color: #fdba74; }
     table { width: 100%; border-collapse: collapse; background: white; }
-    th, td { padding: 4px 6px; border-bottom: 1px solid #e2e8f0; text-align: left; font-size: 9px; }
+    th, td { padding: 3.5px 6px; border-bottom: 1px solid #e2e8f0; text-align: left; font-size: 8.8px; }
     th { background: #f1f5f9; color: #475569; }
-    .points, .result { width: 62px; text-align: center; white-space: nowrap; }
-    .answer { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 8px; font-weight: 800; }
+    tr.crit-row td { background: #fef2f2; }
+    .crit-tag { display: inline-block; margin-left: 4px; padding: 1px 4px; border-radius: 3px; background: #dc2626; color: #fff; font-size: 7px; font-weight: 800; vertical-align: middle; }
+    .points, .result { width: 58px; text-align: center; white-space: nowrap; }
+    .answer { display: inline-block; padding: 1.5px 5px; border-radius: 4px; font-size: 8px; font-weight: 800; }
     .yes { border: 1px solid #86efac; background: #dcfce7; color: #15803d; }
     .no { border: 1px solid #fca5a5; background: #fee2e2; color: #b91c1c; }
     .na { border: 1px solid #cbd5e1; background: #f1f5f9; color: #475569; }
     .unanswered { color: #94a3b8; }
-    .summary { margin-top: 10px; padding: 10px; border: 1.5px solid #cbd5e1; background: #f8fafc; text-align: center; page-break-inside: avoid; }
-    .score { margin: 2px 0; color: #0f172a; font-size: 26px; font-weight: 900; }
-    .status { display: inline-block; padding: 4px 14px; border-radius: 14px; color: white; font-weight: 900; }
-    .apto { background: #16a34a; } .no-apto { background: #dc2626; }
-    .observations { margin-top: 10px; padding: 8px; border: 1px solid #cbd5e1; page-break-inside: avoid; }
-    .signatures { display: flex; justify-content: space-between; gap: 40px; margin-top: 30px; page-break-inside: avoid; }
-    .sign { flex: 1; text-align: center; }
-    .line { min-height: 25px; margin-bottom: 5px; border-bottom: 1.5px solid #000; }
-    .sign-title { color: #475569; font-size: 9px; font-weight: bold; text-transform: uppercase; }
+    .summary { margin-top: 8px; padding: 8px 10px; border: 1.5px solid #cbd5e1; background: #f8fafc; text-align: center; page-break-inside: avoid; }
+    .score { margin: 2px 0; color: #0f172a; font-size: 22px; font-weight: 900; }
+    .status { display: inline-block; padding: 3px 12px; border-radius: 14px; color: white; font-weight: 900; font-size: 10px; }
+    .apto { background: #16a34a; } .no-apto { background: #dc2626; } .critica { background: #991b1b; } .pend { background: #94a3b8; }
+    .critical-alert { margin-top: 6px; padding: 5px 8px; border: 1px solid #fca5a5; background: #fee2e2; color: #991b1b; font-size: 8.8px; font-weight: bold; }
+    .observations { margin-top: 10px; padding: 8px 10px; border: 1px solid #cbd5e1; min-height: 60px; page-break-inside: avoid; }
+    .reeval-box { margin-top: 10px; padding: 8px 10px; border: 1.5px solid #f59e0b; background: #fef3c7; color: #78350f; page-break-inside: avoid; }
+    .signatures { display: flex; justify-content: space-between; gap: 28px; margin-top: 22px; page-break-inside: avoid; }
+    .sign { flex: 1; text-align: center; border: 1px solid #e2e8f0; padding: 10px 12px; border-radius: 6px; background: #fff; }
+    .sig-img-box { height: 64px; display: flex; align-items: center; justify-content: center; margin-bottom: 4px; }
+    .sig-img-box img { max-height: 60px; max-width: 100%; object-fit: contain; }
+    .line { margin-bottom: 5px; border-bottom: 1.5px solid #334155; }
+    .sign-title { color: #475569; font-size: 8.5px; font-weight: bold; text-transform: uppercase; margin-top: 2px; }
     @media print { body { padding: 0; } }
   </style>
 </head>
 <body>
-  <header class="header">
-    <div class="folio">Folio: ${escaparHTMLDocumento(folio)}</div>
-    <div class="logo">GRUPO BACHOCO</div>
-    <div class="subtitle">Evaluación Oficial - Descarga de Tolvas</div>
-  </header>
-  <section class="data-grid">
-    <div><span class="label">Operador evaluado</span><span class="value">${escaparHTMLDocumento(opNombre)}</span></div>
-    <div><span class="label">Fecha de evaluación</span><span class="value">${escaparHTMLDocumento(opFecha)}</span></div>
-    <div><span class="label">Granja / destino</span><span class="value">${escaparHTMLDocumento(opGranja)}</span></div>
-    <div><span class="label">Económico / No. tolva</span><span class="value">${escaparHTMLDocumento(opEco)}</span></div>
-  </section>
-  ${htmlSecciones}
-  <section class="summary">
-    <div class="label">Calificación final obtenida (mínimo aprobatorio: 80%)</div>
-    <div class="score">${escaparHTMLDocumento(opScore)}%</div>
-    <span class="status ${esApto ? 'apto' : 'no-apto'}">${esApto ? 'APTO (APROBADO)' : 'NO APTO'}</span>
-  </section>
-  <section class="observations">
-    <span class="label">Observaciones y recomendaciones</span>
-    <div>${escaparHTMLDocumento(observaciones)}</div>
-  </section>
-  <footer class="signatures">
-    <div class="sign"><div class="line"></div><div class="sign-title">Supervisor de prueba / Máster</div><div>${escaparHTMLDocumento(masterNombre)}</div></div>
-    <div class="sign"><div class="line"></div><div class="sign-title">Conductor evaluado</div><div>${escaparHTMLDocumento(opNombre)}</div></div>
-  </footer>
+  <div class="print-page">
+    ${renderHeader(1)}
+    <section class="data-grid">
+      <div><span class="label">Operador evaluado</span><span class="value">${escaparHTMLDocumento(opNombre)}</span></div>
+      <div><span class="label">Fecha de evaluación</span><span class="value">${escaparHTMLDocumento(opFecha)}</span></div>
+      <div><span class="label">Granja / destino</span><span class="value">${escaparHTMLDocumento(opGranja)}</span></div>
+      <div><span class="label">Económico / No. tolva</span><span class="value">${escaparHTMLDocumento(opEco)}</span></div>
+    </section>
+    ${bloqueTrazabilidadHtml}
+    <section class="summary">
+      <div class="label">Calificación final obtenida (mínimo aprobatorio: 80%${esHistoricaV1 ? '' : ' · sin fallas críticas'})</div>
+      <div class="score">${escaparHTMLDocumento(opScore)}% <span style="font-size:11px; color:#64748b; font-weight:700;">(${resumenCalc.ganados} / ${resumenCalc.aplicables} pts · ${resumenCalc.contestados}/${resumenCalc.total} criterios)</span></div>
+      <span class="status ${statusClass}">${escaparHTMLDocumento(resultadoTexto)}</span>
+      ${alertaCriticaHtml}
+    </section>
+    ${htmlPag1Secciones}
+  </div>
+
+  <div class="print-page">
+    ${renderHeader(2)}
+    ${htmlPag2Secciones}
+    <section class="observations">
+      <span class="label">Observaciones y recomendaciones</span>
+      <div>${escaparHTMLDocumento(observaciones)}</div>
+    </section>
+    ${bloqueReevalHtml}
+    <footer class="signatures">
+      <div class="sign">
+        <div class="sig-img-box">${firmaEvaluador ? `<img src="${firmaEvaluador}" alt="Firma Op. Máster">` : ''}</div>
+        <div class="line"></div>
+        <div class="value">${escaparHTMLDocumento(masterNombre)}</div>
+        <div class="sign-title">Op. Máster / Supervisor de Prueba</div>
+      </div>
+      <div class="sign">
+        <div class="sig-img-box">${firmaOperador ? `<img src="${firmaOperador}" alt="Firma Operador">` : ''}</div>
+        <div class="line"></div>
+        <div class="value">${escaparHTMLDocumento(opNombre)}</div>
+        <div class="sign-title">Operador Evaluado</div>
+      </div>
+    </footer>
+  </div>
 </body>
 </html>`);
     win.document.close();
@@ -4420,7 +4483,14 @@ document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'))
     const fAnio = document.getElementById('filterAnio')?.value || 'Todos';
     const fMaster = document.getElementById('filterMaster')?.value || 'Todos';
 
-    const headers = ["Folio", "Tipo", "Fecha", "Aspirante_Operador", "Op_Master_Evaluador", "Granja_Centro", "Unidad_Negocio", "Configuracion", "Motor", "Transmision", "Calificacion_Final", "Resultado_Dictamen"];
+    const headers = [
+      "Folio", "Tipo", "Fecha", "Aspirante_Operador", "Op_Master_Evaluador",
+      "Granja_Centro", "Unidad_Negocio", "Configuracion", "Motor", "Transmision",
+      "Calificacion_Final", "Resultado_Dictamen",
+      "Tracto", "Tolva_1", "Tolva_2", "Hora_Inicio", "Hora_Fin",
+      "Duracion_Min", "Presion_PSI", "Condicion_Sellos", "Condicion_Limpieza",
+      "Condicion_Humedad", "Falla_Critica", "Fecha_Compromiso_Reevaluacion"
+    ];
     const csvValue = value => `"${String(value == null ? '' : value).replace(/"/g, '""')}"`;
     const rows = list.map(x => [
       x.id,
@@ -4434,7 +4504,19 @@ document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'))
       x.motor,
       x.transmision,
       x.score,
-      x.resultado || (x.apto ? "APTO" : "NO APTO")
+      x.resultado || (x.apto ? "APTO" : "NO APTO"),
+      x.tracto || '',
+      x.tolva1 || '',
+      x.tolva2 || '',
+      x.horaInicio || '',
+      x.horaFin || '',
+      x.duracionMinutos != null ? x.duracionMinutos : '',
+      x.presionHidraulicaPsi != null ? x.presionHidraulicaPsi : '',
+      x.condicionSellos || '',
+      x.condicionLimpieza || '',
+      x.condicionHumedad || '',
+      x.fallaCritica ? 'SI' : (x.tipoEvaluacion === 'Descarga' && x.versionFormato === 'v2' ? 'NO' : ''),
+      x.fechaCompromisoReevaluacion || ''
     ].map(csvValue));
 
     const csvContent = "\uFEFF" + [headers.join(","), ...rows.map(r => r.join(","))].join("\r\n");
@@ -4482,22 +4564,57 @@ document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'))
             omitidas++;
             continue;
           }
-          await setDoc(ref, {
+          const resultadosValidos = ['PENDIENTE', 'APTO (APROBADO)', 'NO APTO', 'NO APTO (FALLA CRÍTICA)'];
+          const docDescarga = {
             folio,
-            operador: String(item.operador || item.aspirante || ''),
-            fecha: String(item.fecha || ''),
-            granja: String(item.granja || item.centro || ''),
-            economico: String(item.economico || item.unidad_neg || ''),
+            operador: String(item.operador || item.aspirante || '').slice(0, 200),
+            fecha: String(item.fecha || '').slice(0, 40),
+            granja: String(item.granja || item.centro || '').slice(0, 200),
+            economico: String(item.economico || item.unidad_neg || '').slice(0, 200),
             calificacion: Math.min(100, Math.max(0, Number(item.calificacion ?? item.score ?? 0))),
-            resultado: ['PENDIENTE', 'APTO (APROBADO)', 'NO APTO'].includes(item.resultado)
+            resultado: resultadosValidos.includes(item.resultado)
               ? item.resultado
-              : (item.apto ? 'APTO (APROBADO)' : 'NO APTO'),
-            observaciones: String(item.observaciones ?? ''),
+              : (item.fallaCritica ? 'NO APTO (FALLA CRÍTICA)' : (item.apto ? 'APTO (APROBADO)' : 'NO APTO')),
+            observaciones: String(item.observaciones ?? '').slice(0, 4000),
             respuestas: item.respuestas && typeof item.respuestas === 'object' ? item.respuestas : {},
-            evaluador: String(item.evaluador || item.master || ''),
+            evaluador: String(item.evaluador || item.master || '').slice(0, 200),
             evaluadorEmail: emailActual,
-            timestamp: String(item.timestamp || new Date().toISOString())
-          });
+            timestamp: String(item.timestamp || new Date().toISOString()).slice(0, 40)
+          };
+          if (item.versionFormato === 'v1' || item.versionFormato === 'v2') docDescarga.versionFormato = item.versionFormato;
+          if (item.configuracion === 'Full' || item.configuracion === 'Sencillo') docDescarga.configuracion = item.configuracion;
+          if (typeof item.tracto === 'string' && item.tracto.trim()) docDescarga.tracto = item.tracto.trim().slice(0, 60);
+          if (typeof item.tolva1 === 'string' && item.tolva1.trim()) docDescarga.tolva1 = item.tolva1.trim().slice(0, 60);
+          if (typeof item.tolva2 === 'string' && item.tolva2.trim()) docDescarga.tolva2 = item.tolva2.trim().slice(0, 60);
+          if (typeof item.horaInicio === 'string' && item.horaInicio.trim()) docDescarga.horaInicio = item.horaInicio.trim().slice(0, 10);
+          if (typeof item.horaFin === 'string' && item.horaFin.trim()) docDescarga.horaFin = item.horaFin.trim().slice(0, 10);
+          if (typeof item.duracionMinutos === 'number' && Number.isFinite(item.duracionMinutos) && item.duracionMinutos >= 0 && item.duracionMinutos <= 1440) {
+            docDescarga.duracionMinutos = Math.round(item.duracionMinutos);
+          }
+          if (typeof item.presionHidraulicaPsi === 'number' && Number.isFinite(item.presionHidraulicaPsi) && item.presionHidraulicaPsi >= 0 && item.presionHidraulicaPsi <= 10000) {
+            docDescarga.presionHidraulicaPsi = Math.round(item.presionHidraulicaPsi);
+          }
+          if (typeof item.condicionSellos === 'string' && item.condicionSellos.trim()) docDescarga.condicionSellos = item.condicionSellos.trim().slice(0, 80);
+          if (typeof item.condicionLimpieza === 'string' && item.condicionLimpieza.trim()) docDescarga.condicionLimpieza = item.condicionLimpieza.trim().slice(0, 80);
+          if (typeof item.condicionHumedad === 'string' && item.condicionHumedad.trim()) docDescarga.condicionHumedad = item.condicionHumedad.trim().slice(0, 80);
+          if (typeof item.fallaCritica === 'boolean') {
+            docDescarga.fallaCritica = item.fallaCritica;
+            if (item.fallaCritica) docDescarga.resultado = 'NO APTO (FALLA CRÍTICA)';
+          }
+          if (Array.isArray(item.fallasCriticas)) {
+            docDescarga.fallasCriticas = item.fallasCriticas.map(x => String(x || '').trim()).filter(Boolean).slice(0, 10);
+          }
+          const regexFirma = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+          if (typeof item.firmaEvaluador === 'string' && item.firmaEvaluador.length <= 150000 && regexFirma.test(item.firmaEvaluador)) {
+            docDescarga.firmaEvaluador = item.firmaEvaluador;
+          }
+          if (typeof item.firmaOperador === 'string' && item.firmaOperador.length <= 150000 && regexFirma.test(item.firmaOperador)) {
+            docDescarga.firmaOperador = item.firmaOperador;
+          }
+          if (typeof item.fechaCompromisoReevaluacion === 'string' && item.fechaCompromisoReevaluacion.trim()) {
+            docDescarga.fechaCompromisoReevaluacion = item.fechaCompromisoReevaluacion.trim().slice(0, 20);
+          }
+          await setDoc(ref, docDescarga);
           subidas++;
         } else {
           const id = String(item.id || item.folio).trim();
@@ -4552,14 +4669,17 @@ document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'))
           const arrayData = Array.isArray(data) ? data : [data];
 
           arrayData.forEach(item => {
-            if (!item.id || !item.aspirante) return;
-            registrosParaNube.push(item);
-            const existingIdx = localList.findIndex(x => x.id === item.id);
+            const idNorm = item?.id || item?.folio;
+            const aspiranteNorm = item?.aspirante || item?.operador;
+            if (!idNorm || !aspiranteNorm) return;
+            const itemNorm = { ...item, id: idNorm, aspirante: aspiranteNorm };
+            registrosParaNube.push(itemNorm);
+            const existingIdx = localList.findIndex(x => x.id === idNorm);
             if (existingIdx >= 0) {
-              localList[existingIdx] = item;
+              localList[existingIdx] = itemNorm;
               totalActualizados++;
             } else {
-              localList.unshift(item);
+              localList.unshift(itemNorm);
               totalNuevos++;
             }
           });

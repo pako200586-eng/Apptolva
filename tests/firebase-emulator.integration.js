@@ -300,6 +300,35 @@ test('reglas blindan bitacoras_087, ranking_semanal, acceso anónimo y edición 
   await setDoc(doc(clients[2].db, 'evaluaciones_descarga', docDescarga), {
     ...evalDesc, evaluadorEmail: emails[2], calificacion: 96
   });
+  // Esquema v2 con falla crítica, trazabilidad técnica y firmas ligeras
+  const evalDescV2 = {
+    ...evalDesc,
+    evaluadorEmail: emails[2],
+    versionFormato: 'v2',
+    configuracion: 'Full',
+    tracto: '14120',
+    tolva1: 'T-01',
+    tolva2: 'T-02',
+    horaInicio: '08:00',
+    horaFin: '08:45',
+    duracionMinutos: 45,
+    presionHidraulicaPsi: 1850,
+    condicionSellos: 'Íntegros',
+    condicionLimpieza: 'Limpia',
+    condicionHumedad: 'Seca',
+    calificacion: 96,
+    resultado: 'NO APTO (FALLA CRÍTICA)',
+    fallaCritica: true,
+    fallasCriticas: ['s1_6'],
+    firmaEvaluador: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB',
+    firmaOperador: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB',
+    fechaCompromisoReevaluacion: '2026-12-10'
+  };
+  await setDoc(doc(clients[2].db, 'evaluaciones_descarga', docDescarga), evalDescV2);
+  // Rechaza contradicción fallaCritica=true con resultado APTO
+  await assert.rejects(setDoc(doc(clients[2].db, 'evaluaciones_descarga', docDescarga), {
+    ...evalDescV2, resultado: 'APTO (APROBADO)'
+  }), { code: 'permission-denied' });
 });
 
 test('emergencias exigen propietario y esquema válido sin alterar otros reportes', async (t) => {
