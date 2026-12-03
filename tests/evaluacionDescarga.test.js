@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
+  GUIA_OPERADOR_MASTER,
+  renderizarGuiaMasterHTML
+} from '../apptolva_bitacora/js/guiaMaster.js';
+import {
+  ITEMS_DESCARGA_POR_ID,
   MAX_FIRMA_DESCARGA_CHARS,
   RESULTADO_APTO,
   RESULTADO_FALLA_CRITICA,
@@ -107,22 +113,47 @@ test('s4_2 (PTO/RPM) y s4_3 (asegurar tubo) son criterios distintos y claros en 
   assert.equal(resumen.secciones[3].aplicables, 20);
 });
 
-test('bloquea NA en criterios obligatorios (s1_1, s1_6, s1_7, s2_1) para no distorsionar el denominador', () => {
+test('bloquea NA en criterios críticos obligatorios (s1_1, s1_6, s1_7) y permite NA en s2_1 y s2_5', () => {
   const resp = {
     ...respuestasTodoSi(false),
     s1_1: 'NA',
     s1_6: 'NA',
     s1_7: 'NA',
     s2_1: 'NA',
-    s2_5: 'NA' // Arnés sí permite NA cuando no se sube a tapas
+    s2_5: 'NA'
   };
   const resumen = calcularEvaluacionDescarga(resp);
-  // Solo s2_5 (5 pts) descuenta del denominador: 120 - 5 = 115
-  assert.equal(resumen.aplicables, 115);
-  // Los 4 obligatorios con NA quedan como no contestados (0 pts ganados)
+  // s2_1 (5 pts) y s2_5 (5 pts) sí permiten NA y descuentan del denominador: 120 - 10 = 110
+  assert.equal(resumen.aplicables, 110);
+  // Los 3 obligatorios (s1_1, s1_6, s1_7) con NA quedan como no contestados (0 pts ganados)
   assert.equal(resumen.ganados, 95);
-  assert.equal(resumen.contestados, 16);
-  assert.equal(resumen.pct, Math.round((95 / 115) * 100));
+  assert.equal(resumen.contestados, 17);
+  assert.equal(resumen.pct, Math.round((95 / 110) * 100));
+});
+
+test('criterios actualizados cumplen la normativa de seguridad en granjas conservando llaves y pesos', () => {
+  assert.equal(ITEMS_DESCARGA_POR_ID.s1_4.desc, 'Verifica área despejada y sin personal cerca del radio de descarga');
+  assert.equal(ITEMS_DESCARGA_POR_ID.s1_4.permiteNA, true);
+  assert.equal(ITEMS_DESCARGA_POR_ID.s1_4.pts, 5);
+
+  assert.equal(ITEMS_DESCARGA_POR_ID.s1_6.desc, 'Aplica freno de estacionamiento (tractor y remolques) antes de operar');
+  assert.equal(ITEMS_DESCARGA_POR_ID.s1_6.critico, true);
+  assert.equal(ITEMS_DESCARGA_POR_ID.s1_6.permiteNA, false);
+  assert.equal(ITEMS_DESCARGA_POR_ID.s1_6.pts, 5);
+
+  assert.equal(ITEMS_DESCARGA_POR_ID.s2_1.desc, 'Uso de EPP requerido en granja (botas de seguridad, chaleco y protección aplicable)');
+  assert.equal(ITEMS_DESCARGA_POR_ID.s2_1.permiteNA, true);
+  assert.equal(ITEMS_DESCARGA_POR_ID.s2_1.pts, 5);
+
+  assert.equal(ITEMS_DESCARGA_POR_ID.s2_5.desc, 'Respeta prohibición de subir a la tolva (maniobra 100% a nivel de piso)');
+  assert.equal(ITEMS_DESCARGA_POR_ID.s2_5.permiteNA, true);
+  assert.equal(ITEMS_DESCARGA_POR_ID.s2_5.pts, 5);
+
+  assert.equal(ITEMS_DESCARGA_POR_ID.s3_4.desc, 'Verifica vaciado por caída de presión y cierre ordenado de compuertas a nivel de piso');
+  assert.equal(ITEMS_DESCARGA_POR_ID.s3_4.pts, 10);
+
+  assert.equal(ITEMS_DESCARGA_POR_ID.s4_1.desc, 'Realiza barrido final de tubería y desconexión limpia de manguera');
+  assert.equal(ITEMS_DESCARGA_POR_ID.s4_1.pts, 5);
 });
 
 test('fecha compromiso de re-evaluación se activa con NO APTO, FALLA CRÍTICA o calificación < 85%', () => {
@@ -184,7 +215,7 @@ test('construirPayloadDescargaFirestore valida firmas ligeras y campos v2', () =
       resultado: RESULTADO_APTO,
       fallaCritica: true,
       fallasCriticas: ['s1_6'],
-      observaciones: 'No colocó calzas.',
+      observaciones: 'No aplicó freno de estacionamiento.',
       respuestas: { ...respuestasTodoSi(false), s1_6: 'NO', s1_1: 'NA' },
       firmaEvaluador: firmaValida,
       firmaOperador: firmaValida,
@@ -206,4 +237,28 @@ test('construirPayloadDescargaFirestore valida firmas ligeras y campos v2', () =
   assert.equal(payload.firmaOperador, firmaValida);
   assert.equal(payload.fechaCompromisoReevaluacion, '2026-12-10');
   assert.equal(payload.evaluadorEmail, 'master@apptolva.com');
+});
+
+test('Guía del Operador Máster incluye las 5 fases clave y queda excluida de impresión en ambos HTML', () => {
+  assert.equal(GUIA_OPERADOR_MASTER.length, 5);
+  assert.deepEqual(
+    GUIA_OPERADOR_MASTER.map((f) => f.fase),
+    ['Fase 1', 'Fase 2', 'Fase 3', 'Fase 4', 'Fase 5']
+  );
+
+  const html = renderizarGuiaMasterHTML();
+  assert.match(html, /Guía del Operador Máster/);
+  assert.match(html, /NOM-087/);
+  assert.match(html, /prohibición estricta de subir a la tolva/i);
+  assert.match(html, /NO APTO \(FALLA CRÍTICA\)/);
+
+  const conduccionHtml = readFileSync(new URL('../apptolva_bitacora/evaluacion_apptolva.html', import.meta.url), 'utf8');
+  assert.match(conduccionHtml, /id="btnTabGuide"/);
+  assert.match(conduccionHtml, /#tabMobile,\s*#tabHistory,\s*#tabGuide/);
+  assert.match(conduccionHtml, /class="tab-content no-print" id="tabGuide"/);
+
+  const evaluacionesHtml = readFileSync(new URL('../apptolva_bitacora/evaluaciones.html', import.meta.url), 'utf8');
+  assert.match(evaluacionesHtml, /id="btnAbrirGuiaMaster"/);
+  assert.match(evaluacionesHtml, /<dialog id="guiaMasterDialog" closedby="any"/);
+  assert.match(evaluacionesHtml, /guiaMasterDialog[^>]*class="no-print"/);
 });

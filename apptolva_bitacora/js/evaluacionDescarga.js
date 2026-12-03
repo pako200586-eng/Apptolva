@@ -50,7 +50,7 @@ export const SECCIONES_DESCARGA = Object.freeze([
       }),
       Object.freeze({
         id: 's1_4',
-        desc: 'Coloca conos de seguridad o delimita área',
+        desc: 'Verifica área despejada y sin personal cerca del radio de descarga',
         pts: 5,
         critico: false,
         permiteNA: true,
@@ -66,7 +66,7 @@ export const SECCIONES_DESCARGA = Object.freeze([
       }),
       Object.freeze({
         id: 's1_6',
-        desc: 'Aplica freno de estacionamiento y coloca calzas en ruedas',
+        desc: 'Aplica freno de estacionamiento (tractor y remolques) antes de operar',
         pts: 5,
         critico: true,
         permiteNA: false,
@@ -88,10 +88,10 @@ export const SECCIONES_DESCARGA = Object.freeze([
     items: Object.freeze([
       Object.freeze({
         id: 's2_1',
-        desc: 'Uso de EPP completo (Casco, lentes, botas, etc.)',
+        desc: 'Uso de EPP requerido en granja (botas de seguridad, chaleco y protección aplicable)',
         pts: 5,
         critico: false,
-        permiteNA: false,
+        permiteNA: true,
         version: 'v1'
       }),
       Object.freeze({
@@ -120,7 +120,7 @@ export const SECCIONES_DESCARGA = Object.freeze([
       }),
       Object.freeze({
         id: 's2_5',
-        desc: 'Uso de arnés y línea de vida al subir a tapas/compartimentos',
+        desc: 'Respeta prohibición de subir a la tolva (maniobra 100% a nivel de piso)',
         pts: 5,
         critico: false,
         permiteNA: true,
@@ -158,7 +158,7 @@ export const SECCIONES_DESCARGA = Object.freeze([
       }),
       Object.freeze({
         id: 's3_4',
-        desc: 'Verificación visual de compartimentos vacíos',
+        desc: 'Verifica vaciado por caída de presión y cierre ordenado de compuertas a nivel de piso',
         pts: 10,
         critico: false,
         permiteNA: true,
@@ -172,7 +172,7 @@ export const SECCIONES_DESCARGA = Object.freeze([
     items: Object.freeze([
       Object.freeze({
         id: 's4_1',
-        desc: 'Realiza barrido final del tubo (sistema vacío)',
+        desc: 'Realiza barrido final de tubería y desconexión limpia de manguera',
         pts: 5,
         critico: false,
         permiteNA: true,

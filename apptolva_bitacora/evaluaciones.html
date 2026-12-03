@@ -33,6 +33,28 @@
             height: 120px;
             display: block;
         }
+        dialog#guiaMasterDialog {
+            border: none;
+            padding: 0;
+            border-radius: 16px;
+            width: min(94vw, 720px);
+            max-height: 88vh;
+            background: #f8fafc;
+            box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.45);
+            margin: auto;
+        }
+        dialog#guiaMasterDialog[open] {
+            display: flex;
+            flex-direction: column;
+        }
+        dialog#guiaMasterDialog:modal {
+            overscroll-behavior: contain;
+        }
+        dialog#guiaMasterDialog::backdrop {
+            background: rgba(15, 23, 42, 0.65);
+            overflow: hidden;
+            overscroll-behavior: contain;
+        }
         @media print {
             body { padding: 0; background: #fff; }
             header, #save-indicator, .no-print { display: none !important; }
@@ -70,10 +92,12 @@
         </div>
     </div>
 
-    <header class="bg-[#ea580c] text-white p-4 sticky top-0 z-40 shadow-md flex justify-between items-center">
-        <a href="./index.html" class="text-white hover:text-orange-200 transition" aria-label="Volver a la app"><i class="fas fa-home text-2xl"></i></a>
-        <h1 class="font-black text-lg">Evaluación de Operadores</h1>
-        <span class="w-6"></span>
+    <header class="bg-[#ea580c] text-white p-4 sticky top-0 z-40 shadow-md flex justify-between items-center gap-2">
+        <a href="./index.html" class="text-white hover:text-orange-200 transition shrink-0" aria-label="Volver a la app"><i class="fas fa-home text-2xl"></i></a>
+        <h1 class="font-black text-base sm:text-lg truncate">Evaluación de Operadores</h1>
+        <button type="button" id="btnAbrirGuiaMaster" onclick="abrirGuiaMaster()" class="bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold px-2.5 py-1.5 rounded-lg border border-white/25 flex items-center gap-1.5 transition shrink-0" title="Abrir Guía del Operador Máster">
+            <i class="fas fa-book-open"></i><span>Guía Máster</span>
+        </button>
     </header>
     <div id="save-indicator" class="fixed bottom-2.5 right-2.5 bg-black/70 text-white px-3 py-1 rounded-full text-xs" style="display:none"><i class="fas fa-save mr-1"></i> Guardado</div>
     <div id="evaluationApp" class="hidden">
@@ -115,6 +139,22 @@
     </main>
     </div>
 
+    <!-- MODAL DE CONSULTA RÁPIDA: GUÍA DEL OPERADOR MÁSTER (NO AFECTA EL FORMULARIO NI EL PDF) -->
+    <dialog id="guiaMasterDialog" closedby="any" aria-labelledby="guiaMasterDialogTitle" class="no-print">
+        <div class="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-2 border-b-2 border-orange-500 shrink-0">
+            <h2 id="guiaMasterDialogTitle" class="font-black text-sm flex items-center gap-2">
+                <i class="fas fa-book-open text-orange-400"></i>
+                <span>Guía del Operador Máster</span>
+            </h2>
+            <form method="dialog">
+                <button type="submit" autofocus class="bg-white/15 hover:bg-white/25 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition" aria-label="Cerrar guía">
+                    Cerrar ✕
+                </button>
+            </form>
+        </div>
+        <div id="guiaMasterDialogBody" class="overflow-y-auto p-3.5 sm:p-4"></div>
+    </dialog>
+
     <script type="module">
         import { getFirebaseConfig, initializeApp } from "./js/firebase-sdk.js";
         import {
@@ -144,6 +184,7 @@
             normalizarRespuestaDescarga,
             obtenerSeccionesDescarga
         } from "./js/evaluacionDescarga.js";
+        import { renderizarGuiaMasterHTML } from "./js/guiaMaster.js";
 
         const firebaseConfig = getFirebaseConfig();
         const app = initializeApp(firebaseConfig);
@@ -444,7 +485,7 @@
                             <div class="flex gap-1 shrink-0" data-item="${item.id}">
                                 <button type="button" onclick="evalResponder('${item.id}','SI')" data-val="SI" class="eval-rad w-9 h-9 text-[11px] font-black border rounded text-gray-500 bg-white">SÍ</button>
                                 <button type="button" onclick="evalResponder('${item.id}','NO')" data-val="NO" class="eval-rad w-9 h-9 text-[11px] font-black border rounded text-gray-500 bg-white">NO</button>
-                                <button type="button" ${item.permiteNA === false ? 'disabled aria-disabled="true" title="Criterio obligatorio en granja: N/A deshabilitado"' : `onclick="evalResponder('${item.id}','NA')"`} data-val="NA" class="eval-rad w-9 h-9 text-[11px] font-black border rounded text-gray-500 bg-white">N/A</button>
+                                <button type="button" ${item.permiteNA === false ? 'disabled aria-disabled="true" title="Criterio crítico obligatorio: N/A deshabilitado"' : `onclick="evalResponder('${item.id}','NA')"`} data-val="NA" class="eval-rad w-9 h-9 text-[11px] font-black border rounded text-gray-500 bg-white">N/A</button>
                             </div>
                         </div>`).join("")}
                     </div>
@@ -1006,7 +1047,7 @@
                     const etiquetaCrit = item.critico ? "[CRITICO] " : "";
                     const descTexto = quitarAcentosPDF(`${etiquetaCrit}${item.desc}`);
                     const descLines = pdf.splitTextToSize(descTexto, contentW - 38);
-                    const rowH = Math.max(6.8, descLines.length * 3.6 + 2.6);
+                    const rowH = Math.max(6.6, descLines.length * 3.4 + 2.8);
 
                     if (item.critico) {
                         pdf.setFillColor(254, 242, 242);
@@ -1194,8 +1235,40 @@
             pdf.save(`${nombre}.pdf`);
         }
 
+        function abrirGuiaMaster() {
+            const dialog = document.getElementById("guiaMasterDialog");
+            const body = document.getElementById("guiaMasterDialogBody");
+            if (!dialog || !body) return;
+            if (!body.dataset.cargada) {
+                body.innerHTML = renderizarGuiaMasterHTML();
+                body.dataset.cargada = "1";
+            }
+            if (!dialog.open) {
+                if (typeof dialog.showModal === "function") {
+                    dialog.showModal();
+                } else {
+                    dialog.setAttribute("open", "");
+                }
+            }
+        }
+
+        // Respaldo de cierre al tocar fuera del diálogo en navegadores sin closedby nativo (ej. Safari)
+        const guiaDialogEl = document.getElementById("guiaMasterDialog");
+        if (guiaDialogEl && !("closedBy" in HTMLDialogElement.prototype)) {
+            const estaFuera = (e) => {
+                const r = guiaDialogEl.getBoundingClientRect();
+                return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+            };
+            let presionoFuera = false;
+            guiaDialogEl.addEventListener("pointerdown", (e) => { presionoFuera = estaFuera(e); });
+            guiaDialogEl.addEventListener("pointerup", (e) => {
+                if (presionoFuera && estaFuera(e) && guiaDialogEl.open) guiaDialogEl.close();
+            });
+        }
+
         // Exponer acciones a botones HTML
         Object.assign(window, {
+            abrirGuiaMaster,
             iniciarEval,
             volverEvalMenu,
             evalResponder,

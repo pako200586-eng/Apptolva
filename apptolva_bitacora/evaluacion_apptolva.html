@@ -995,7 +995,7 @@
       padding: 0 !important;
       background: #fff !important;
     }
-    .app-header, .app-tabs-nav, .mobile-score-bar, #tabMobile, #tabHistory, .sig-buttons, .no-print {
+    .app-header, .app-tabs-nav, .mobile-score-bar, #tabMobile, #tabHistory, #tabGuide, .sig-buttons, .no-print {
       display: none !important;
     }
     #tabOfficial {
@@ -1038,7 +1038,7 @@
   html.is-admin-view .mobile-score-bar {
     display: none !important;
   }
-  html.is-admin-view #tabHistory {
+  html.is-admin-view:not(.viewing-guide) #tabHistory {
     display: block !important;
   }
   html.is-admin-view #btnTabMobile {
@@ -1046,7 +1046,7 @@
     color: #cbd5e1 !important;
     box-shadow: none !important;
   }
-  html.is-admin-view #btnTabHistory {
+  html.is-admin-view:not(.viewing-guide) #btnTabHistory {
     background: var(--primary) !important;
     color: white !important;
     box-shadow: 0 2px 6px rgba(234, 88, 12, 0.35) !important;
@@ -1146,6 +1146,9 @@ body.auth-pending { visibility: hidden; }
   </button>
   <button type="button" class="tab-btn" id="btnTabHistory" style="flex-shrink: 0;" onclick="cambiarPestana('history')">
     📊 Historial y Control (<span id="historyCountBadge">0</span>)
+  </button>
+  <button type="button" class="tab-btn" id="btnTabGuide" style="flex-shrink: 0;" onclick="cambiarPestana('guide')">
+    📘 Guía del Máster
   </button>
 </nav>
 
@@ -2649,6 +2652,13 @@ body.auth-pending { visibility: hidden; }
 
 </div>
 
+<!-- ===================================================================
+     PESTAÑA 4: GUÍA DEL OPERADOR MÁSTER (CONSULTA EN CAMPO, NO IMPRIMIBLE)
+     =================================================================== -->
+<div class="tab-content no-print" id="tabGuide" style="padding: 12px 10px 40px;">
+  <!-- Renderizado desde ./js/guiaMaster.js -->
+</div>
+
 
 <!-- ===================================================================
      MODAL PARA FIRMA TÁCTIL EN PANTALLA COMPLETA (MÓVIL / CELULAR)
@@ -2696,6 +2706,7 @@ body.auth-pending { visibility: hidden; }
     normalizarFirmaDataUrl,
     obtenerSeccionesDescarga
   } from "./js/evaluacionDescarga.js";
+  import { renderizarGuiaMasterHTML } from "./js/guiaMaster.js";
 
   const firebaseConfig = getFirebaseConfig();
   const app = initializeApp(firebaseConfig);
@@ -3017,6 +3028,8 @@ body.auth-pending { visibility: hidden; }
     initModalSignature();
     cargarBorradorOInciar();
     actualizarTablaHistorial();
+    const tabGuideEl = document.getElementById('tabGuide');
+    if (tabGuideEl) tabGuideEl.innerHTML = renderizarGuiaMasterHTML();
 
    // Detección automática: si viene de "Mini Panel Administrativo", abrir directo el panel
 const urlParams = new URLSearchParams(window.location.search);
@@ -3186,7 +3199,8 @@ if (urlParams.get('panel') === 'admin') {
     if (new URLSearchParams(window.location.search).get('panel') !== 'admin') {
       document.documentElement.classList.remove('is-admin-view');
     }
-document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.documentElement.classList.toggle('viewing-guide', tabName === 'guide');
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
     document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
 
     if (tabName === 'mobile') {
@@ -3200,6 +3214,9 @@ document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'))
       document.getElementById('btnTabHistory').classList.add('active');
       document.getElementById('tabHistory').classList.add('active');
       actualizarTablaHistorial();
+    } else if (tabName === 'guide') {
+      document.getElementById('btnTabGuide').classList.add('active');
+      document.getElementById('tabGuide').classList.add('active');
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
