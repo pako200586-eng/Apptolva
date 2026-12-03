@@ -469,7 +469,8 @@
                     inputs: {},
                     checklist: revResults,
                     obs: obsData,
-                    modalidad: modalidadActual
+                    modalidad: modalidadActual,
+                    inicioInspeccionMs: inicioInspeccionMs
                 };
                 document.querySelectorAll('.save-me').forEach(el => {
                     data.inputs[el.id] = el.value;
@@ -498,9 +499,10 @@
         function limpiarEstadoChecklistPorCompleto() {
             ignorarAutoGuardado = true;
 
-            // 1. Vaciar objetos de resultados y observaciones en memoria
+            // 1. Vaciar objetos de resultados, observaciones y cronómetro en memoria
             revResults = {};
             obsData = { tracto: "", tolva1: "", dolly: "", tolva2: "" };
+            inicioInspeccionMs = null;
 
             // 2. Limpiar todos los inputs del DOM y desbloquear el autocompletado de operador
             document.querySelectorAll('.save-me, textarea, #revFolio').forEach(el => {
@@ -548,6 +550,9 @@
                     }
                     if (data.checklist) revResults = filtrarResultadosChecklist(data.checklist);
                     if (data.obs) obsData = data.obs;
+                    if (Number.isFinite(Number(data.inicioInspeccionMs)) && Number(data.inicioInspeccionMs) > 0) {
+                        inicioInspeccionMs = Number(data.inicioInspeccionMs);
+                    }
                     if (data.modalidad) {
                         modalidadActual = data.modalidad;
                         setModalidad(modalidadActual, true);
@@ -634,6 +639,38 @@
         let revResults = {};
         let obsData = { tracto: "", tolva1: "", dolly: "", tolva2: "" };
         let modalidadActual = 'full';
+        let inicioInspeccionMs = null;
+
+        function asegurarInicioInspeccion() {
+            if (!Number.isFinite(Number(inicioInspeccionMs)) || Number(inicioInspeccionMs) <= 0) {
+                inicioInspeccionMs = Date.now();
+                autoGuardar();
+            }
+        }
+
+        function validarCandadosChecklist() {
+            if (!window.ValidacionChecklist || typeof window.ValidacionChecklist.validarChecklistAntesDeEnviar !== 'function') {
+                return { ok: false, errores: ['El módulo de validación del checklist no está disponible. Recarga la app e inténtalo de nuevo.'], duracionInspeccionSeg: 0, segundosFaltantes: 120 };
+            }
+            return window.ValidacionChecklist.validarChecklistAntesDeEnviar({
+                modalidad: modalidadActual,
+                revData,
+                revResults,
+                obsData,
+                inicioInspeccionMs,
+                ahoraMs: Date.now()
+            });
+        }
+
+        function actualizarProgresoRevisionUI() {
+            const box = document.getElementById('revProgressBanner');
+            if (!box) return;
+            const contar = window.ValidacionChecklist?.contarAvanceChecklist;
+            if (typeof contar !== 'function') return;
+            const avance = contar({ modalidad: modalidadActual, revData, revResults });
+            const sec = avance.porComponente[currentRevTab] || { marcados: 0, total: 0, fallas: 0 };
+            box.textContent = `Avance pestaña: ${sec.marcados}/${sec.total} · Total checklist: ${avance.marcados}/${avance.total}`;
+        }
 
         function setModalidad(modo, omitirGuardado = false) {
             modalidadActual = modo;
@@ -676,6 +713,7 @@
                 view.classList.add('active');
             }
             if(id === 'rev') {
+                asegurarInicioInspeccion();
                 renderRevList();
                 actualizarFirmasUI();
             }
@@ -707,11 +745,9 @@
             c.innerHTML += `<div class="bg-blue-50 p-2 text-center text-xs font-bold text-blue-800 mb-3 rounded border border-blue-200">${label}</div>`;
 
             c.innerHTML += `
-                <div class="flex justify-between items-center mb-4 bg-orange-50 p-2 rounded border border-orange-100">
-                    <span class="text-xs font-bold text-orange-800">¿Todo en orden?</span>
-                    <button type="button" onclick="markAllOk()" class="bg-green-600 text-white text-[10px] font-bold py-2 px-4 rounded shadow hover:bg-green-700 active:scale-95 transition">
-                        <i class="fas fa-check-double mr-1"></i> MARCAR TODO BIEN
-                    </button>
+                <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1 mb-4 bg-slate-50 p-2.5 rounded border border-slate-200">
+                    <span class="text-[11px] font-bold text-slate-700"><i class="fas fa-clipboard-check text-orange-600 mr-1"></i> Inspección punto por punto obligatoria (mín. 2 min)</span>
+                    <span id="revProgressBanner" class="text-[11px] font-black text-orange-700"></span>
                 </div>
             `;
 
@@ -736,35 +772,25 @@
 
             c.innerHTML += `
                 <div class="mt-4 p-3 bg-orange-50 border border-orange-200 rounded">
-                    <label class="text-[10px] font-bold text-orange-800 block mb-1">OBSERVACIONES ${label}:</label>
+                    <label class="text-[10px] font-bold text-orange-800 block mb-1">OBSERVACIONES ${label} (obligatorio mín. 8 caracteres si marcas MAL):</label>
                     <textarea 
                         class="w-full p-2 border rounded text-xs" 
                         rows="2" 
-                        placeholder="Escribe observaciones..."
+                        placeholder="Describe concretamente cualquier falla marcada..."
                         oninput="saveObs('${currentRevTab}', this.value)"
                     >${obsData[currentRevTab] || ''}</textarea>
                 </div>
             `;
+            actualizarProgresoRevisionUI();
         }
         
         function setR(k,val,btn) {
+            asegurarInicioInspeccion();
             revResults[k] = val;
             btn.parentElement.querySelectorAll('button').forEach(b => b.className = "check-btn flex-1 rounded border border-gray-300");
             btn.className = `check-btn flex-1 rounded border ${val==='OK'?'active-good':'active-bad'}`;
+            actualizarProgresoRevisionUI();
             autoGuardar(); 
-        }
-
-        function markAllOk() {
-            if(!revData[currentRevTab]) return;
-            revData[currentRevTab].forEach(cat => {
-                cat.i.forEach(item => {
-                    const k = `${currentRevTab}-${item}`;
-                    revResults[k] = 'OK';
-                });
-            });
-            autoGuardar();
-            renderRevList();
-            confetti({ particleCount: 30, spread: 50, origin: { y: 0.7 } });
         }
 
         function saveObs(key, val) {
@@ -839,6 +865,12 @@
         }
 
         function abrirModalFirma(tipo) {
+            if (tipo === 'op') {
+                const validacion = validarCandadosChecklist();
+                if (!validacion.ok) {
+                    return alert("⚠️ Antes de firmar debes completar la inspección física:\n\n• " + validacion.errores.join("\n• "));
+                }
+            }
             currentSigType = tipo;
             const modal = document.getElementById('signatureModal');
             const title = document.getElementById('modalSigTitle');
@@ -1018,6 +1050,13 @@
             });
             u = validacionEquipos.valores.tracto;
 
+            // Validar candados anti-llenado rápido (completitud 100%, observaciones en fallas y tiempo mínimo 120s)
+            const validacionChecklist = validarCandadosChecklist();
+            if (!validacionChecklist.ok) {
+                return alert("⚠️ No se puede enviar el checklist todavía:\n\n• " + validacionChecklist.errores.join("\n• "));
+            }
+            const duracionInspeccionSeg = validacionChecklist.duracionInspeccionSeg;
+
             // Validar firma del operador obligatoria
             const firmaOpImg = getSig('apptolva_sig_op') || '';
             if (!firmaOpImg) {
@@ -1189,6 +1228,7 @@
                     fallas: fallasDetectadas,
                     ticketsFallas: ticketsFallas,
                     observaciones: obsData,
+                    duracionInspeccionSeg: duracionInspeccionSeg,
                     priority: fallasDetectadas.length ? "alta" : "baja"
                 };
 
@@ -1471,6 +1511,25 @@
         import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "./js/firebase-sdk.js";
         import { iniciarSincronizacionOperadores } from "./js/sincronizarOperadores.js";
         import { borrarPerfil, borrarRespaldoReporte, guardarPerfil, guardarRespaldoReporte, hayTrabajoAnterior, intervaloHistorial, leerPerfil, listarRespaldosReportes, normalizarUsuarioAcceso, perfilValido, permisosMenu, puedeVerHistorial, registrarEspacio, validarEntrada } from "./js/controlSesion.js";
+        import {
+            TIEMPO_MINIMO_INSPECCION_SEG,
+            MIN_CARACTERES_OBS_FALLA,
+            calcularDuracionInspeccionSeg,
+            contarAvanceChecklist,
+            validarObservacionFalla,
+            validarChecklistAntesDeEnviar
+        } from "./js/validacionChecklist.js";
+        window.ValidacionChecklist = {
+            TIEMPO_MINIMO_INSPECCION_SEG,
+            MIN_CARACTERES_OBS_FALLA,
+            calcularDuracionInspeccionSeg,
+            contarAvanceChecklist,
+            validarObservacionFalla,
+            validarChecklistAntesDeEnviar
+        };
+        if (typeof window.actualizarProgresoRevisionUI === 'function') {
+            window.actualizarProgresoRevisionUI();
+        }
        
         const firebaseConfig = getFirebaseConfig();
 
