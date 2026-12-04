@@ -19,6 +19,7 @@ export const ESQUEMAS_OPERATIVOS = {
     checklistPorTurno: 2,
     bitacoraPorTurno: 1,
     metaChecklistsSemana: 4,
+    metaBitacorasSemana: 2,
     descripcion: '1 checklist c/24h por operador · 1 bitácora individual c/48h'
   },
   full_24h: {
@@ -28,6 +29,7 @@ export const ESQUEMAS_OPERATIVOS = {
     checklistPorTurno: 1,
     bitacoraPorTurno: 1,
     metaChecklistsSemana: 5,
+    metaBitacorasSemana: 5,
     descripcion: '1 checklist y 1 bitácora por turno de 24h'
   },
   sencillo_24h: {
@@ -37,6 +39,7 @@ export const ESQUEMAS_OPERATIVOS = {
     checklistPorTurno: 1,
     bitacoraPorTurno: 1,
     metaChecklistsSemana: 5,
+    metaBitacorasSemana: 5,
     descripcion: 'Categoría independiente · 1 checklist y 1 bitácora por turno de 24h'
   }
 };
@@ -319,6 +322,22 @@ export function parsearCsvVelocidadSamsara(csvTexto, catalogoOperadores = {}, op
   };
 }
 
+export function desempatarOperadores(a, b) {
+  const segA = Math.round(((a.rubros?.velocidad ?? 0) + (a.rubros?.samsara ?? 0)) * 100) / 100;
+  const segB = Math.round(((b.rubros?.velocidad ?? 0) + (b.rubros?.samsara ?? 0)) * 100) / 100;
+  if (segB !== segA) return segB - segA;
+
+  const docsA = (a.metricas?.bitacoras ?? 0) + (a.metricas?.checklists ?? 0);
+  const docsB = (b.metricas?.bitacoras ?? 0) + (b.metricas?.checklists ?? 0);
+  if (docsB !== docsA) return docsB - docsA;
+
+  const incA = (a.metricas?.alertasAplican ?? 0) + (a.metricas?.excesosVelocidad ?? 0);
+  const incB = (b.metricas?.alertasAplican ?? 0) + (b.metricas?.excesosVelocidad ?? 0);
+  if (incA !== incB) return incA - incB;
+
+  return String(a.nombre || '').localeCompare(String(b.nombre || ''));
+}
+
 export function calcularRankingSemanal({
   catalogoOperadores = {},
   esquemasPorEmpleado = {},
@@ -384,16 +403,12 @@ export function calcularRankingSemanal({
       ? Math.max(0, pesoVelocidad - (descuentoVelocidad[noEmpleado] || 0))
       : null;
 
-    const ratioChecklists = Math.min(1, checklists / Math.max(1, esquema.metaChecklistsSemana));
+    const metaChecklistsSemana = Math.max(1, Number(esquema.metaChecklistsSemana) || 1);
+    const ratioChecklists = Math.min(1, Math.max(0, checklists) / metaChecklistsSemana);
     const ptsChecklists = Math.round(ratioChecklists * pesoChecklists * 10) / 10;
 
-    const proporcionTurno = esquema.bitacoraPorTurno / esquema.checklistPorTurno;
-    const metaBitacorasReales = checklists > 0
-      ? Math.max(1, Math.ceil(checklists * proporcionTurno))
-      : Math.max(1, Math.ceil(esquema.metaChecklistsSemana * proporcionTurno));
-    const ratioBitacoras = checklists === 0 && bitacoras === 0
-      ? 0
-      : Math.min(1, bitacoras / metaBitacorasReales);
+    const metaBitacorasSemana = Math.max(1, Number(esquema.metaBitacorasSemana) || 1);
+    const ratioBitacoras = Math.min(1, Math.max(0, bitacoras) / metaBitacorasSemana);
     const ptsBitacoras = Math.round(ratioBitacoras * pesoBitacoras * 10) / 10;
 
     const puntosObtenidosActivos = (ptsSamsara ?? 0) + (ptsVelocidad ?? 0) + ptsChecklists + ptsBitacoras;
@@ -408,7 +423,7 @@ export function calcularRankingSemanal({
       esquemaId: esquema.id,
       esquemaEtiqueta: esquema.etiqueta,
       metaChecklists: esquema.metaChecklistsSemana,
-      metaBitacoras: metaBitacorasReales,
+      metaBitacoras: esquema.metaBitacorasSemana,
       total,
       rubros: {
         samsara: ptsSamsara,
@@ -422,13 +437,13 @@ export function calcularRankingSemanal({
         checklists,
         metaChecklists: esquema.metaChecklistsSemana,
         bitacoras,
-        metaBitacoras: metaBitacorasReales
+        metaBitacoras: esquema.metaBitacorasSemana
       }
     });
   }
 
   const construirSegmento = (lista) => {
-    lista.sort((a, b) => b.total - a.total || a.nombre.localeCompare(b.nombre));
+    lista.sort((a, b) => b.total - a.total || desempatarOperadores(a, b));
     const conPosicion = lista.map((item, idx) => ({ ...item, posicion: idx + 1 }));
     const totalOperadores = conPosicion.length;
     const topLimit = totalOperadores <= 8 ? 3 : 5;
@@ -481,7 +496,19 @@ export function filtrarSegmentoPorEvento(segmento = {}, filtro = 'general', { ru
     };
   }
 
-  if (filtro === 'general' || posicionesBase.length === 0) {
+  if (posicionesBase.length === 0) {
+    return {
+      totalOperadores: segmento.totalOperadores || 0,
+      topLimit: segmento.topLimit || 3,
+      top5: segmento.top5 || [],
+      ultimos3: segmento.ultimos3 || [],
+      posiciones: [],
+      pendiente: false
+    };
+  }
+
+  const filtrosRubro = new Set(['velocidad', 'samsara', 'bitacoras', 'checklists']);
+  if (filtro !== 'general' && !filtrosRubro.has(filtro)) {
     return {
       totalOperadores: segmento.totalOperadores || posicionesBase.length,
       topLimit: segmento.topLimit || (posicionesBase.length <= 8 ? 3 : 5),
@@ -493,36 +520,15 @@ export function filtrarSegmentoPorEvento(segmento = {}, filtro = 'general', { ru
   }
 
   posicionesBase.sort((a, b) => {
-    if (filtro === 'velocidad') {
-      return (b.rubros?.velocidad ?? 0) - (a.rubros?.velocidad ?? 0)
-        || (a.metricas?.excesosVelocidad ?? 0) - (b.metricas?.excesosVelocidad ?? 0)
-        || (b.total ?? 0) - (a.total ?? 0)
-        || a.nombre.localeCompare(b.nombre);
-    }
-    if (filtro === 'samsara') {
-      return (b.rubros?.samsara ?? 0) - (a.rubros?.samsara ?? 0)
-        || (a.metricas?.alertasAplican ?? 0) - (b.metricas?.alertasAplican ?? 0)
-        || (b.total ?? 0) - (a.total ?? 0)
-        || a.nombre.localeCompare(b.nombre);
-    }
-    if (filtro === 'bitacoras') {
-      return (b.rubros?.bitacoras ?? 0) - (a.rubros?.bitacoras ?? 0)
-        || (b.metricas?.bitacoras ?? 0) - (a.metricas?.bitacoras ?? 0)
-        || (b.total ?? 0) - (a.total ?? 0)
-        || a.nombre.localeCompare(b.nombre);
-    }
-    if (filtro === 'checklists') {
-      return (b.rubros?.checklists ?? 0) - (a.rubros?.checklists ?? 0)
-        || (b.metricas?.checklists ?? 0) - (a.metricas?.checklists ?? 0)
-        || (b.total ?? 0) - (a.total ?? 0)
-        || a.nombre.localeCompare(b.nombre);
-    }
-    return 0;
+    const puntajePrincipal = filtro === 'general'
+      ? (b.total ?? 0) - (a.total ?? 0)
+      : (b.rubros?.[filtro] ?? 0) - (a.rubros?.[filtro] ?? 0);
+    return puntajePrincipal || desempatarOperadores(a, b);
   });
 
   const conPosicion = posicionesBase.map((item, idx) => ({ ...item, posicion: idx + 1 }));
   const totalOperadores = conPosicion.length;
-  const topLimit = totalOperadores <= 8 ? 3 : 5;
+  const topLimit = segmento.topLimit || (totalOperadores <= 8 ? 3 : 5);
   return {
     totalOperadores,
     topLimit,

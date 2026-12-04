@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ESQUEMAS_OPERATIVOS,
   parsearCsvSamsara,
   parsearCsvVelocidadSamsara,
   calcularRankingSemanal,
@@ -122,7 +123,7 @@ test('calcularRankingSemanal aplica prorrateo dinámico sobre base activa cuando
     },
     bitacorasPorEmpleado: {
       '100001': 2, // meta 2 -> 20 pts
-      '100002': 2  // meta 2 -> 20 pts
+      '100002': 2  // meta 5 -> 8 pts
     },
     pesos: { samsara: 25, velocidad: 35, bitacoras: 20, checklists: 20 },
     velocidadCargada: false
@@ -142,10 +143,10 @@ test('calcularRankingSemanal aplica prorrateo dinámico sobre base activa cuando
   assert.equal(opA.total, 92.3);
 
   assert.equal(opB.rubros.samsara, 25);
-  assert.equal(opB.rubros.bitacoras, 20);
+  assert.equal(opB.rubros.bitacoras, 8);
   assert.equal(opB.rubros.checklists, 8);
   assert.equal(opB.rubros.velocidad, null);
-  assert.equal(opB.total, 81.5);
+  assert.equal(opB.total, 63.1);
 
   const filtroVel = filtrarSegmentoPorEvento(ranking.full, 'velocidad', {
     rubrosPendientes: ranking.rubrosPendientes
@@ -241,8 +242,9 @@ test('calcularRankingSemanal expone esquemaId, esquemaEtiqueta, metaChecklists y
   assert.equal(op24.esquemaEtiqueta, 'Full 24h');
   assert.equal(op24.metaChecklists, 5);
   assert.equal(op24.metricas.metaChecklists, 5);
-  assert.equal(op24.metaBitacoras, 4);
-  assert.equal(op24.metricas.metaBitacoras, 4);
+  assert.equal(op24.metaBitacoras, 5);
+  assert.equal(op24.metricas.metaBitacoras, 5);
+  assert.equal(op24.rubros.bitacoras, 16);
   assert.equal(op24.rubros.checklists, 16);
 
   assert.equal(opSencillo.esquemaId, 'sencillo_24h');
@@ -251,4 +253,115 @@ test('calcularRankingSemanal expone esquemaId, esquemaEtiqueta, metaChecklists y
   assert.equal(opSencillo.metricas.metaChecklists, 5);
   assert.equal(opSencillo.metaBitacoras, 5);
   assert.equal(opSencillo.metricas.metaBitacoras, 5);
+});
+
+test('fija metaBitacorasSemana por esquema sin reducirla por checklists y aplica tope al 100%', () => {
+  assert.equal(ESQUEMAS_OPERATIVOS.full_48h.metaBitacorasSemana, 2);
+  assert.equal(ESQUEMAS_OPERATIVOS.full_24h.metaBitacorasSemana, 5);
+  assert.equal(ESQUEMAS_OPERATIVOS.sencillo_24h.metaBitacorasSemana, 5);
+
+  const ranking = calcularRankingSemanal({
+    catalogoOperadores: {
+      '200001': { nombre: 'OPERADOR FULL 24H UNO' },
+      '200002': { nombre: 'OPERADOR FULL 48H EXTRA' }
+    },
+    esquemasPorEmpleado: {
+      '200001': 'full_24h',
+      '200002': 'full_48h'
+    },
+    checklistsPorEmpleado: {
+      '200001': 1,
+      '200002': 4
+    },
+    bitacorasPorEmpleado: {
+      '200001': 1,
+      '200002': 3
+    },
+    pesos: { samsara: 25, velocidad: 35, bitacoras: 20, checklists: 20 }
+  });
+
+  const op24 = ranking.full.posiciones.find((op) => op.noEmpleado === '200001');
+  const op48 = ranking.full.posiciones.find((op) => op.noEmpleado === '200002');
+
+  assert.equal(op24.metaBitacoras, 5);
+  assert.equal(op24.metricas.metaBitacoras, 5);
+  assert.equal(op24.rubros.bitacoras, 4);
+
+  assert.equal(op48.metaBitacoras, 2);
+  assert.equal(op48.metricas.metaBitacoras, 2);
+  assert.equal(op48.rubros.bitacoras, 20);
+});
+
+test('desempata por seguridad vial, volumen documental, menor incidencia y nombre al final', () => {
+  // Caso principal: empate en total (100 pts), gana mayor volumen de documentos aunque su apellido vaya después
+  const empateVolumen = calcularRankingSemanal({
+    catalogoOperadores: {
+      '300001': { nombre: 'AGUILAR PEREZ JUAN' },
+      '300002': { nombre: 'ZAVALA TORRES PEDRO' }
+    },
+    esquemasPorEmpleado: {
+      '300001': 'full_48h', // 4 checklists + 2 bitácoras = 6 docs -> 100 pts
+      '300002': 'full_24h'  // 5 checklists + 5 bitácoras = 10 docs -> 100 pts
+    },
+    checklistsPorEmpleado: { '300001': 4, '300002': 5 },
+    bitacorasPorEmpleado: { '300001': 2, '300002': 5 },
+    pesos: { samsara: 25, velocidad: 35, bitacoras: 20, checklists: 20 }
+  });
+
+  assert.equal(empateVolumen.full.posiciones[0].total, 100);
+  assert.equal(empateVolumen.full.posiciones[1].total, 100);
+  assert.equal(empateVolumen.full.posiciones[0].noEmpleado, '300002');
+  assert.equal(empateVolumen.full.posiciones[1].noEmpleado, '300001');
+
+  // También aplica en filtros individuales cuando empatan en el rubro principal
+  const filtroVel = filtrarSegmentoPorEvento(empateVolumen.full, 'velocidad');
+  assert.equal(filtroVel.posiciones[0].noEmpleado, '300002');
+
+  // Jerarquía completa: 1) Seguridad Vial, 2) Documentos, 3) Menos incidencias, 4) Nombre
+  const jerarquia = calcularRankingSemanal({
+    catalogoOperadores: {
+      '400001': { nombre: 'ALVAREZ UNO' },     // 92 pts: SegVial 52 (1 alerta -8), docs 10 (full_24h 5+5)
+      '400002': { nombre: 'ZUNIGA DOS' },      // 92 pts: SegVial 60 (limpio), docs 8 (full_24h 5 chk + 3 bit -> 20+12=32)
+      '400003': { nombre: 'BENITEZ TRES' },    // 80 pts: SegVial 40 (5 excesos leves = -20), docs 10
+      '400004': { nombre: 'ZAMORA CUATRO' },   // 80 pts: SegVial 40 (2 alertas móvil = -20), docs 10 (menos incidencias: 2 vs 5)
+      '400005': { nombre: 'MORALES CINCO' },   // 80 pts: SegVial 40 (2 alertas móvil = -20), docs 10 (empate total -> alfabético antes de ZAMORA)
+    },
+    esquemasPorEmpleado: {
+      '400001': 'full_24h',
+      '400002': 'full_24h',
+      '400003': 'full_24h',
+      '400004': 'full_24h',
+      '400005': 'full_24h'
+    },
+    eventosAplicables: [
+      { noEmpleado: '400001', descuento: 8 },
+      { noEmpleado: '400004', descuento: 10 },
+      { noEmpleado: '400004', descuento: 10 },
+      { noEmpleado: '400005', descuento: 10 },
+      { noEmpleado: '400005', descuento: 10 }
+    ],
+    eventosVelocidad: [
+      { noEmpleado: '400003', cantidad: 5, descuento: 20 }
+    ],
+    checklistsPorEmpleado: {
+      '400001': 5,
+      '400002': 5,
+      '400003': 5,
+      '400004': 5,
+      '400005': 5
+    },
+    bitacorasPorEmpleado: {
+      '400001': 5,
+      '400002': 3,
+      '400003': 5,
+      '400004': 5,
+      '400005': 5
+    },
+    pesos: { samsara: 25, velocidad: 35, bitacoras: 20, checklists: 20 }
+  });
+
+  assert.deepEqual(
+    jerarquia.full.posiciones.map((op) => op.noEmpleado),
+    ['400002', '400001', '400005', '400004', '400003']
+  );
 });
