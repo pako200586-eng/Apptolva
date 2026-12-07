@@ -221,7 +221,7 @@ export function parsearCsvSamsara(csvTexto, catalogoOperadores = {}) {
 }
 
 export function parsearCsvVelocidadSamsara(csvTexto, catalogoOperadores = {}, opciones = {}) {
-  const { fechaInicio = null, fechaFin = null, numeroSemana = null } = opciones || {};
+  const { fechaInicio = null, fechaFin = null, numeroSemana = null, incluirSinNombre = false } = opciones || {};
   const lineas = String(csvTexto || '')
     .replace(/^\uFEFF/, '')
     .split(/\r?\n/)
@@ -287,7 +287,7 @@ export function parsearCsvVelocidadSamsara(csvTexto, catalogoOperadores = {}, op
     const operador = (c[iNombre] || '').trim();
     if (!operador || normalizarTexto(operador) === 'SIN CONDUCTOR' || normalizarTexto(operador) === 'UNASSIGNED') {
       sinNombre++;
-      continue;
+      if (!incluirSinNombre) continue;
     }
 
     const velNum = iVelocidad !== -1 ? Number(String(c[iVelocidad]).replace(/[^\d.]/g, '')) : 0;
@@ -298,7 +298,7 @@ export function parsearCsvVelocidadSamsara(csvTexto, catalogoOperadores = {}, op
       ? PENALIZACION_VELOCIDAD_SEVERIDAD[severidadRaw]
       : descuentoPorVelocidadKmh(velNum);
 
-    const noEmpleado = empatarOperadorPorNombre(operador, catalogoOperadores);
+    const noEmpleado = operador ? empatarOperadorPorNombre(operador, catalogoOperadores) : null;
 
     eventosVelocidad.push({
       noEmpleado,
@@ -310,7 +310,7 @@ export function parsearCsvVelocidadSamsara(csvTexto, catalogoOperadores = {}, op
       cantidad,
       descuento: cantidad * descuentoUnitario
     });
-    if (!noEmpleado) sinEmpatar.push(operador);
+    if (!noEmpleado && operador) sinEmpatar.push(operador);
   }
 
   return {
@@ -538,5 +538,143 @@ export function filtrarSegmentoPorEvento(segmento = {}, filtro = 'general', { ru
       : [],
     posiciones: conPosicion,
     pendiente: false
+  };
+}
+const MESES_ES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+
+function etiquetaMesClave(clave) {
+  const [anio, mes] = String(clave).split('-');
+  return `${MESES_ES[Number(mes) - 1] || mes} ${anio}`;
+}
+
+function resumenEventosVelocidad(eventos) {
+  const semanas = eventos.map((ev) => ev.semana).filter((sem) => Number.isFinite(sem) && sem > 0);
+  const resumen = {
+    totalEventos: 0,
+    criticos: 0,
+    velocidadMax: 0,
+    eventosIdentificados: 0,
+    eventosSinOperador: 0,
+    semanaMin: semanas.length ? Math.min(...semanas) : null,
+    semanaMax: semanas.length ? Math.max(...semanas) : null
+  };
+  for (const ev of eventos) {
+    const cantidad = ev.cantidad || 1;
+    const vel = Number(ev.velocidadMax) || 0;
+    resumen.totalEventos += cantidad;
+    if (vel >= 100) resumen.criticos += cantidad;
+    resumen.velocidadMax = Math.max(resumen.velocidadMax, vel);
+    if (ev.noEmpleado) resumen.eventosIdentificados += cantidad;
+    else resumen.eventosSinOperador += cantidad;
+  }
+  return resumen;
+}
+
+export function ordenarOperadoresVelocidad(a, b) {
+  return (a.totalEventos - b.totalEventos)
+    || (a.criticos - b.criticos)
+    || (a.penalizacionAcumulada - b.penalizacionAcumulada)
+    || (a.velocidadMax - b.velocidadMax)
+    || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es-MX');
+}
+
+function rankingVelocidadPorCorte(eventos, catalogoOperadores, esquemasPorEmpleado) {
+  const filas = new Map();
+  for (const [noEmpleado, info] of Object.entries(catalogoOperadores || {})) {
+    const esquemaId = esquemasPorEmpleado?.[noEmpleado] || 'full_48h';
+    if (esquemaId === 'excluido') continue;
+    const categoria = (ESQUEMAS_OPERATIVOS[esquemaId] || ESQUEMAS_OPERATIVOS.full_48h).categoria;
+    filas.set(String(noEmpleado), {
+      noEmpleado: String(noEmpleado),
+      nombre: info?.nombre || String(noEmpleado),
+      esquemaId,
+      categoria,
+      totalEventos: 0,
+      criticos: 0,
+      fuertes: 0,
+      moderados: 0,
+      velocidadMax: 0,
+      penalizacionAcumulada: 0
+    });
+  }
+
+  for (const ev of eventos) {
+    const fila = ev.noEmpleado ? filas.get(String(ev.noEmpleado)) : null;
+    if (!fila) continue;
+    const cantidad = ev.cantidad || 1;
+    const vel = Number(ev.velocidadMax) || 0;
+    fila.totalEventos += cantidad;
+    fila.velocidadMax = Math.max(fila.velocidadMax, vel);
+    if (vel >= 100) {
+      fila.criticos += cantidad;
+      fila.penalizacionAcumulada += 10 * cantidad;
+    } else if (vel >= 95) {
+      fila.fuertes += cantidad;
+      fila.penalizacionAcumulada += 7 * cantidad;
+    } else if (vel >= 88) {
+      fila.moderados += cantidad;
+      fila.penalizacionAcumulada += 4 * cantidad;
+    }
+  }
+
+  const listas = { full: [], sencillo: [] };
+  for (const fila of filas.values()) {
+    const { categoria, ...resto } = fila;
+    listas[categoria === 'sencillo' ? 'sencillo' : 'full'].push(resto);
+  }
+  for (const categoria of Object.keys(listas)) {
+    listas[categoria].sort(ordenarOperadoresVelocidad);
+    listas[categoria] = listas[categoria].map((fila, idx) => ({ ...fila, posicion: idx + 1 }));
+  }
+  return listas;
+}
+
+/**
+ * Histórico de velocidad (CSV anual Samsara): rankings independientes Anual / 2do semestre / mes a mes.
+ * Orden de mejor a peor: menos eventos, menos críticos (>=100), menor penalización, menor velocidad máxima.
+ */
+export function calcularCorteAnualVelocidad({
+  csvTexto,
+  catalogoOperadores = {},
+  esquemasPorEmpleado = {},
+  anio = 2026,
+  semanaInicioSegundoSemestre = 23
+} = {}) {
+  const parseado = parsearCsvVelocidadSamsara(csvTexto, catalogoOperadores, { incluirSinNombre: true });
+
+  let descartadosFechaInvalida = 0;
+  const eventos = [];
+  for (const ev of parseado.eventosVelocidad) {
+    const fechaIso = ev.fecha ? parsearFechaEventoMDY(ev.fecha) : null;
+    if (ev.fecha && (!fechaIso || Number(fechaIso.slice(0, 4)) !== Number(anio))) {
+      descartadosFechaInvalida++;
+      continue;
+    }
+    eventos.push({ ...ev, mes: fechaIso ? fechaIso.slice(0, 7) : null });
+  }
+
+  const construirCorte = (clave, etiqueta, subconjunto) => ({
+    clave,
+    etiqueta,
+    resumen: resumenEventosVelocidad(subconjunto),
+    ...rankingVelocidadPorCorte(subconjunto, catalogoOperadores, esquemasPorEmpleado)
+  });
+
+  const eventosSemestre = eventos.filter((ev) => ev.semana !== null && ev.semana >= semanaInicioSegundoSemestre);
+  const mesesDisponibles = [...new Set(eventos.map((ev) => ev.mes).filter(Boolean))].sort();
+  const porMes = {};
+  for (const clave of mesesDisponibles) {
+    porMes[clave] = construirCorte(clave, etiquetaMesClave(clave), eventos.filter((ev) => ev.mes === clave));
+  }
+
+  return {
+    anio: Number(anio),
+    semanaInicioSegundoSemestre: Number(semanaInicioSegundoSemestre),
+    descartadosFechaInvalida,
+    sinEmpatar: parseado.sinEmpatar,
+    anual: construirCorte('anual', `Año ${anio}`, eventos),
+    segundoSemestre: construirCorte('segundoSemestre', `2do Semestre ${anio} (semana ${semanaInicioSegundoSemestre}+)`, eventosSemestre),
+    porMes,
+    mesesDisponibles
   };
 }

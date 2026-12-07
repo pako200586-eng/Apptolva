@@ -431,6 +431,39 @@
               </table>
             </div>
           </div>
+
+          <details id="ranking-historico" class="panel-card rounded-lg">
+            <summary class="cursor-pointer px-4 py-3 font-black text-[#7c2d12]">Histórico de Velocidad (Anual / Mensual)</summary>
+            <div class="space-y-4 border-t border-orange-100 p-4">
+              <div class="grid gap-3 md:grid-cols-[1fr_auto_auto] md:items-end">
+                <label class="block text-sm font-bold text-slate-700">CSV anual de velocidad (data65)
+                  <input id="historico-csv" type="file" accept=".csv,text/csv" class="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm">
+                </label>
+                <button id="historico-calcular" type="button" class="min-h-11 rounded-lg bg-[#7c2d12] px-4 py-2 text-sm font-black text-white">Calcular Vista Previa</button>
+                <button id="historico-publicar" type="button" disabled class="min-h-11 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-black text-white disabled:opacity-50">Publicar Histórico</button>
+              </div>
+              <p id="historico-estado" role="status" class="text-xs text-slate-500">Carga el CSV anual de Samsara y calcula la vista previa antes de publicar.</p>
+              <div id="historico-preview" class="hidden space-y-4">
+                <div id="historico-kpis" class="grid grid-cols-2 gap-2 md:grid-cols-4"></div>
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <label class="block text-sm font-bold text-slate-700">Periodo
+                    <select id="historico-periodo" class="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm">
+                      <option value="anual">Año Completo</option>
+                      <option value="segundoSemestre">2do Semestre</option>
+                      <option value="mes">Mes</option>
+                    </select>
+                  </label>
+                  <label id="historico-mes-wrap" class="hidden block text-sm font-bold text-slate-700">Mes
+                    <select id="historico-mes" class="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm"></select>
+                  </label>
+                </div>
+                <div class="grid gap-4 lg:grid-cols-2">
+                  <div><h4 class="mb-2 text-sm font-black text-emerald-800">Top 5 Mejores (Menor incidencia)</h4><ol id="historico-top" class="space-y-1 text-sm"></ol></div>
+                  <div><h4 class="mb-2 text-sm font-black text-red-800">Área de Atención (Mayor reincidencia)</h4><ol id="historico-atencion" class="space-y-1 text-sm"></ol></div>
+                </div>
+              </div>
+            </div>
+          </details>
         </section>
 
         <!-- VISTA: ÓRDENES DE TRABAJO -->
@@ -1600,6 +1633,142 @@
         console.error('No se pudo publicar el ranking:', error);
         $('ranking-preview-estado').textContent = error.message;
         showToast(error.message || 'No se pudo publicar la semana.');
+      } finally {
+        boton.disabled = false;
+      }
+    }
+
+    const historicoState = { resultado: null };
+    const MESES_CORTOS_HISTORICO = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+
+    function esquemasRankingActuales() {
+      const esquemas = { ...(rankingState.configuracion?.esquemasPorEmpleado || {}) };
+      document.querySelectorAll('[data-ranking-esquema]').forEach((select) => {
+        esquemas[select.dataset.rankingEsquema] = select.value;
+      });
+      return esquemas;
+    }
+
+    function corteHistoricoSeleccionado() {
+      const resultado = historicoState.resultado;
+      if (!resultado) return null;
+      const periodo = $('historico-periodo').value;
+      if (periodo === 'mes') return resultado.porMes[$('historico-mes').value] || null;
+      return resultado[periodo];
+    }
+
+    function renderListaHistorico(id, filas, claseBase) {
+      const lista = $(id);
+      lista.replaceChildren();
+      for (const fila of filas) {
+        const li = document.createElement('li');
+        li.className = `rounded-lg border px-3 py-2 ${claseBase}`;
+        const nombre = document.createElement('strong');
+        nombre.textContent = fila.nombre;
+        li.append(nombre, ` — ${fila.totalEventos} eventos · ${fila.criticos} críticos (≥100) · Máx ${fila.velocidadMax} km/h`);
+        lista.append(li);
+      }
+      if (!filas.length) {
+        const li = document.createElement('li');
+        li.className = 'text-slate-500';
+        li.textContent = 'Sin datos.';
+        lista.append(li);
+      }
+    }
+
+    function renderHistoricoPreview() {
+      const resultado = historicoState.resultado;
+      if (!resultado) return;
+      const { resumen } = resultado.anual;
+      const identificados = resumen.totalEventos ? Math.round((resumen.eventosIdentificados / resumen.totalEventos) * 100) : 0;
+      const kpis = [
+        ['Total eventos', resumen.totalEventos],
+        ['Críticos ≥100', resumen.criticos],
+        ['% Identificados', `${identificados}%`],
+        ['Semanas', resumen.semanaMin === null ? '—' : `${resumen.semanaMin}–${resumen.semanaMax}`]
+      ];
+      $('historico-kpis').replaceChildren(...kpis.map(([titulo, valor]) => {
+        const caja = document.createElement('div');
+        caja.className = 'rounded-lg border border-orange-100 bg-orange-50 p-3';
+        const t = document.createElement('p');
+        t.className = 'text-xs font-bold uppercase text-slate-500';
+        t.textContent = titulo;
+        const v = document.createElement('p');
+        v.className = 'text-xl font-black text-[#7c2d12]';
+        v.textContent = String(valor);
+        caja.append(t, v);
+        return caja;
+      }));
+
+      const selectMes = $('historico-mes');
+      if (!selectMes.options.length) {
+        for (const clave of resultado.mesesDisponibles) {
+          const opcion = document.createElement('option');
+          opcion.value = clave;
+          opcion.textContent = `${MESES_CORTOS_HISTORICO[Number(clave.slice(5, 7)) - 1]} ${clave.slice(0, 4)}`;
+          selectMes.append(opcion);
+        }
+      }
+      $('historico-mes-wrap').classList.toggle('hidden', $('historico-periodo').value !== 'mes');
+
+      const corte = corteHistoricoSeleccionado();
+      const todos = corte ? [...corte.full, ...corte.sencillo].sort(rankingOperadores.ordenarOperadoresVelocidad) : [];
+      renderListaHistorico('historico-top', todos.slice(0, 5), 'border-emerald-200 bg-emerald-50');
+      renderListaHistorico('historico-atencion', todos.filter((f) => f.totalEventos > 0).slice(-5).reverse(), 'border-red-200 bg-red-50');
+    }
+
+    async function calcularHistoricoVelocidad() {
+      if (state.rankingSemanal !== true) {
+        showToast('El Ranking está reservado al responsable autorizado.');
+        return;
+      }
+      const archivo = $('historico-csv').files?.[0];
+      if (!archivo) {
+        $('historico-estado').textContent = 'Selecciona el CSV anual de velocidad (data65).';
+        return;
+      }
+      try {
+        $('historico-estado').textContent = 'Calculando histórico...';
+        historicoState.resultado = rankingOperadores.calcularCorteAnualVelocidad({
+          csvTexto: await archivo.text(),
+          catalogoOperadores: window.CATALOGO_OPERADORES || {},
+          esquemasPorEmpleado: esquemasRankingActuales()
+        });
+        $('historico-mes').replaceChildren();
+        $('historico-preview').classList.remove('hidden');
+        $('historico-publicar').disabled = false;
+        renderHistoricoPreview();
+        const { descartadosFechaInvalida } = historicoState.resultado;
+        $('historico-estado').textContent = `Vista previa lista. Filas descartadas por fecha inválida o de otro año: ${descartadosFechaInvalida}.`;
+      } catch (error) {
+        console.error('No se pudo calcular el histórico:', error);
+        $('historico-estado').textContent = error.message;
+        showToast(error.message || 'No se pudo calcular el histórico.');
+      }
+    }
+
+    async function publicarHistoricoVelocidad() {
+      if (state.rankingSemanal !== true) {
+        showToast('El Ranking está reservado al responsable autorizado.');
+        return;
+      }
+      const resultado = historicoState.resultado;
+      if (!resultado) return;
+      const boton = $('historico-publicar');
+      boton.disabled = true;
+      try {
+        const publicado = {
+          ...JSON.parse(JSON.stringify(resultado)),
+          updatedAt: new Date().toISOString(),
+          publicadoPor: auth.currentUser?.email || state.user?.email || ''
+        };
+        await setDoc(doc(db, 'ranking_semanal', `anual_velocidad_${resultado.anio}`), publicado);
+        $('historico-estado').textContent = `Histórico ${resultado.anio} publicado correctamente.`;
+        showToast('Histórico de velocidad publicado.');
+      } catch (error) {
+        console.error('No se pudo publicar el histórico:', error);
+        $('historico-estado').textContent = error.message;
+        showToast(error.message || 'No se pudo publicar el histórico.');
       } finally {
         boton.disabled = false;
       }
@@ -5928,6 +6097,10 @@
     $('ranking-guardar-borrador').addEventListener('click', guardarBorradorRanking);
     $('ranking-calcular').addEventListener('click', calcularPreviewRanking);
     $('ranking-publicar').addEventListener('click', publicarSemanaRanking);
+    $('historico-calcular').addEventListener('click', calcularHistoricoVelocidad);
+    $('historico-publicar').addEventListener('click', publicarHistoricoVelocidad);
+    $('historico-periodo').addEventListener('change', renderHistoricoPreview);
+    $('historico-mes').addEventListener('change', renderHistoricoPreview);
     $('ranking-preview-body').addEventListener('change', (evento) => {
       const noEmpleado = evento.target?.dataset?.rankingOperador;
       if (!noEmpleado) return;

@@ -37,6 +37,12 @@
   </header>
 
   <main class="p-4 max-w-lg mx-auto space-y-4">
+    <div class="grid grid-cols-2 gap-2 bg-white p-1.5 rounded-xl border border-slate-200 shadow-sm">
+      <button id="vistaTabSemanal" type="button" class="min-h-11 py-2 px-3 rounded-lg text-xs font-black bg-slate-800 text-white transition">Semanal</button>
+      <button id="vistaTabHistorico" type="button" class="min-h-11 py-2 px-3 rounded-lg text-xs font-black text-slate-600 hover:bg-slate-100 transition">Histórico Velocidad</button>
+    </div>
+
+    <div id="vistaSemanal" class="space-y-4">
     <!-- Categoría Full vs Sencillo -->
     <div class="grid grid-cols-2 gap-2 bg-white p-1.5 rounded-xl border border-slate-200 shadow-sm">
       <button id="tabFull" type="button" class="py-2 px-3 rounded-lg text-xs font-black bg-orange-600 text-white transition">
@@ -76,6 +82,33 @@
       </div>
       <div id="listaUltimos3" class="divide-y divide-amber-50"></div>
     </section>
+    </div>
+
+    <div id="vistaHistorico" class="hidden space-y-4">
+      <div class="grid grid-cols-2 gap-2 bg-white p-1.5 rounded-xl border border-slate-200 shadow-sm">
+        <button id="histTabFull" type="button" class="min-h-11 py-2 px-3 rounded-lg text-xs font-black bg-orange-600 text-white transition">Full (T3-S2-R4)</button>
+        <button id="histTabSencillo" type="button" class="min-h-11 py-2 px-3 rounded-lg text-xs font-black text-slate-600 hover:bg-slate-100 transition">Sencillo (T3-S2)</button>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="histPeriodoAnual" type="button" class="min-h-11 px-3 rounded-lg text-xs font-black">Año Completo</button>
+        <button id="histPeriodoSemestre" type="button" class="min-h-11 px-3 rounded-lg text-xs font-black">2do Semestre (Jun–Dic)</button>
+        <label class="flex items-center gap-2 text-xs font-bold text-slate-600">Mes
+          <select id="histMes" class="min-h-11 rounded-lg border border-slate-300 bg-white px-2 text-xs"></select>
+        </label>
+      </div>
+      <section id="histResumen" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4"></section>
+      <section id="histMiPosicion" class="bg-gradient-to-br from-slate-800 to-slate-900 text-white p-4 rounded-2xl shadow-md">
+        <p class="text-xs text-slate-300 font-bold uppercase tracking-wider">Tu posición</p>
+      </section>
+      <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="bg-emerald-600 text-white px-4 py-2.5"><h2 class="font-black text-sm">Top 5 Mejores (Menor incidencia)</h2></div>
+        <div id="histTop" class="divide-y divide-slate-100"></div>
+      </section>
+      <section class="bg-white rounded-2xl border border-amber-200 shadow-sm overflow-hidden">
+        <div class="bg-amber-600 text-white px-4 py-2.5"><h2 class="font-black text-sm">Área de Atención (Mayor reincidencia)</h2></div>
+        <div id="histAtencion" class="divide-y divide-amber-50"></div>
+      </section>
+    </div>
 
     <p id="rankingEstado" class="text-center text-xs text-slate-400 font-medium"></p>
   </main>
@@ -131,6 +164,20 @@
     const listaTop = document.getElementById('listaTop');
     const listaUltimos3 = document.getElementById('listaUltimos3');
     const estadoEl = document.getElementById('rankingEstado');
+    const ANIO_HISTORICO = 2026;
+    const vistaSemanal = document.getElementById('vistaSemanal');
+    const vistaHistorico = document.getElementById('vistaHistorico');
+    const vistaTabSemanal = document.getElementById('vistaTabSemanal');
+    const vistaTabHistorico = document.getElementById('vistaTabHistorico');
+    const histTabFull = document.getElementById('histTabFull');
+    const histTabSencillo = document.getElementById('histTabSencillo');
+    const histPeriodoAnual = document.getElementById('histPeriodoAnual');
+    const histPeriodoSemestre = document.getElementById('histPeriodoSemestre');
+    const histMes = document.getElementById('histMes');
+    const histResumen = document.getElementById('histResumen');
+    const histMiPosicion = document.getElementById('histMiPosicion');
+    const histTop = document.getElementById('histTop');
+    const histAtencion = document.getElementById('histAtencion');
 
     function rubrosPendientesActuales() {
       return Array.isArray(rankingData?.rubrosPendientes) ? rankingData.rubrosPendientes : [];
@@ -454,6 +501,142 @@
         renderVista();
       });
     }
+
+    const MESES_HIST = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+    const historico = { datos: null, cargado: false, cargando: false, periodo: 'anual', mes: '', categoria: 'full' };
+
+    function corteHistorico() {
+      const d = historico.datos;
+      if (!d) return null;
+      if (historico.periodo === 'mes') return d.porMes?.[historico.mes] || null;
+      return d[historico.periodo] || null;
+    }
+
+    function filaHistorico(op, miRegistro) {
+      const esMia = miRegistro && String(op.noEmpleado) === String(miRegistro.noEmpleado);
+      const fila = el('div', `px-4 py-2.5 ${esMia ? 'bg-orange-50' : ''}`);
+      fila.append(
+        el('p', 'font-bold text-slate-800 text-sm', `${op.posicion}. ${op.nombre}`),
+        el('p', 'text-[11px] text-slate-500', `${op.totalEventos} eventos · ${op.criticos} críticos (≥100) · Máx ${op.velocidadMax} km/h`)
+      );
+      return fila;
+    }
+
+    function renderHistorico() {
+      const corte = corteHistorico();
+      const activo = 'min-h-11 px-3 rounded-lg text-xs font-black bg-slate-800 text-white';
+      const inactivo = 'min-h-11 px-3 rounded-lg text-xs font-black bg-white text-slate-600 border border-slate-200';
+      histPeriodoAnual.className = historico.periodo === 'anual' ? activo : inactivo;
+      histPeriodoSemestre.className = historico.periodo === 'segundoSemestre' ? activo : inactivo;
+      const tabActivo = 'min-h-11 py-2 px-3 rounded-lg text-xs font-black bg-orange-600 text-white transition';
+      const tabInactivo = 'min-h-11 py-2 px-3 rounded-lg text-xs font-black text-slate-600 hover:bg-slate-100 transition';
+      histTabFull.className = historico.categoria === 'full' ? tabActivo : tabInactivo;
+      histTabSencillo.className = historico.categoria === 'sencillo' ? tabActivo : tabInactivo;
+
+      if (!corte) {
+        const msg = historico.cargado ? 'Sin datos para este periodo.' : 'Histórico aún no publicado.';
+        histResumen.replaceChildren(el('p', 'text-xs text-slate-500 text-center', msg));
+        histTop.replaceChildren();
+        histAtencion.replaceChildren();
+        histMiPosicion.replaceChildren(el('p', 'text-xs text-slate-300 font-bold uppercase tracking-wider', 'Tu posición'), el('p', 'text-sm text-slate-200 mt-1', msg));
+        return;
+      }
+
+      const r = corte.resumen;
+      const rango = historico.periodo === 'mes'
+        ? corte.etiqueta
+        : (r.semanaMin === null ? 'Sin semanas' : `Semanas ${r.semanaMin}–${r.semanaMax}`);
+      histResumen.replaceChildren(
+        el('p', 'text-xs font-bold uppercase text-slate-500', `${corte.etiqueta} · ${rango}`),
+        el('p', 'text-sm text-slate-800 mt-1', `${r.totalEventos} excesos de velocidad · ${r.criticos} críticos (≥100 km/h)`),
+        el('p', 'text-[11px] text-slate-500', `Máx ${r.velocidadMax} km/h · ${r.eventosIdentificados} identificados`)
+      );
+
+      const lista = corte[historico.categoria] || [];
+      const miRegistro = buscarMiRegistro(lista);
+      const top = lista.slice(0, 5);
+      const atencion = lista.filter((o) => o.totalEventos > 0).slice(-5).reverse();
+      const vacio = (t) => [el('p', 'p-4 text-xs text-slate-400 text-center', t)];
+      histTop.replaceChildren(...(top.length ? top.map((o) => filaHistorico(o, miRegistro)) : vacio('Sin datos.')));
+      histAtencion.replaceChildren(...(atencion.length ? atencion.map((o) => filaHistorico(o, miRegistro)) : vacio('Sin reincidencias en el periodo.')));
+
+      const titulo = el('p', 'text-xs text-slate-300 font-bold uppercase tracking-wider', 'Tu posición');
+      if (miRegistro) {
+        histMiPosicion.replaceChildren(
+          titulo,
+          el('p', 'text-lg font-black mt-1', `Lugar ${miRegistro.posicion} de ${lista.length}`),
+          el('p', 'text-xs text-slate-300', `${miRegistro.totalEventos} eventos · ${miRegistro.criticos} críticos (≥100) · Máx ${miRegistro.velocidadMax} km/h`)
+        );
+      } else if (esVistaSupervision()) {
+        histMiPosicion.replaceChildren(
+          titulo,
+          el('p', 'text-sm text-slate-100 font-semibold mt-1', `Vista de supervisión · ${lista.length} operadores evaluados`),
+          el('p', 'text-[11px] text-slate-400', `${r.totalEventos} excesos · ${r.criticos} críticos (≥100) · ${corte.etiqueta}`)
+        );
+      } else {
+        histMiPosicion.replaceChildren(titulo, el('p', 'text-sm text-slate-200 mt-1', 'No se encontró tu registro en este periodo.'));
+      }
+    }
+
+    function poblarMesesHistorico() {
+      const disponibles = new Set(historico.datos?.mesesDisponibles || []);
+      const anio = historico.datos?.anio || ANIO_HISTORICO;
+      histMes.replaceChildren(el('option', '', 'Mes'));
+      histMes.firstChild.value = '';
+      MESES_HIST.forEach((nombre, idx) => {
+        const clave = `${anio}-${String(idx + 1).padStart(2, '0')}`;
+        const opt = el('option', '', nombre);
+        opt.value = clave;
+        opt.disabled = !disponibles.has(clave);
+        histMes.append(opt);
+      });
+      histMes.value = historico.periodo === 'mes' ? historico.mes : '';
+    }
+
+    async function cargarHistoricoUnaVez() {
+      if (historico.cargado || historico.cargando) return;
+      historico.cargando = true;
+      estadoEl.textContent = 'Cargando histórico de velocidad...';
+      try {
+        const snap = await getDoc(doc(db, 'ranking_semanal', `anual_velocidad_${ANIO_HISTORICO}`));
+        historico.datos = snap.exists() ? snap.data() : null;
+        historico.cargado = true;
+        poblarMesesHistorico();
+        estadoEl.textContent = historico.datos?.updatedAt
+          ? `Histórico actualizado: ${new Date(historico.datos.updatedAt).toLocaleDateString('es-MX')}`
+          : 'Histórico aún no publicado.';
+      } catch (err) {
+        console.error('Error cargando histórico:', err);
+        estadoEl.textContent = 'Sin conexión y sin caché previo del histórico.';
+      } finally {
+        historico.cargando = false;
+      }
+      renderHistorico();
+    }
+
+    function mostrarVista(historicoActivo) {
+      vistaSemanal.classList.toggle('hidden', historicoActivo);
+      vistaHistorico.classList.toggle('hidden', !historicoActivo);
+      vistaTabSemanal.className = `min-h-11 py-2 px-3 rounded-lg text-xs font-black transition ${historicoActivo ? 'text-slate-600 hover:bg-slate-100' : 'bg-slate-800 text-white'}`;
+      vistaTabHistorico.className = `min-h-11 py-2 px-3 rounded-lg text-xs font-black transition ${historicoActivo ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-100'}`;
+      if (historicoActivo) {
+        renderHistorico();
+        cargarHistoricoUnaVez();
+      }
+    }
+
+    vistaTabSemanal.addEventListener('click', () => mostrarVista(false));
+    vistaTabHistorico.addEventListener('click', () => mostrarVista(true));
+    histPeriodoAnual.addEventListener('click', () => { historico.periodo = 'anual'; histMes.value = ''; renderHistorico(); });
+    histPeriodoSemestre.addEventListener('click', () => { historico.periodo = 'segundoSemestre'; histMes.value = ''; renderHistorico(); });
+    histMes.addEventListener('change', () => {
+      if (!histMes.value) return;
+      historico.periodo = 'mes';
+      historico.mes = histMes.value;
+      renderHistorico();
+    });
+    histTabFull.addEventListener('click', () => { historico.categoria = 'full'; renderHistorico(); });
+    histTabSencillo.addEventListener('click', () => { historico.categoria = 'sencillo'; renderHistorico(); });
 
     onAuthStateChanged(auth, async (user) => {
       if (!user) {

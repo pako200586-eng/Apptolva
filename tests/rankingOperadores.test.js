@@ -6,7 +6,8 @@ import {
   parsearCsvVelocidadSamsara,
   calcularRankingSemanal,
   empatarOperadorPorNombre,
-  filtrarSegmentoPorEvento
+  filtrarSegmentoPorEvento,
+  calcularCorteAnualVelocidad
 } from '../apptolva_bitacora/js/rankingOperadores.js';
 
 const CATALOGO_PRUEBA = {
@@ -364,4 +365,44 @@ test('desempata por seguridad vial, volumen documental, menor incidencia y nombr
     jerarquia.full.posiciones.map((op) => op.noEmpleado),
     ['400002', '400001', '400005', '400004', '400003']
   );
+});
+test('calcularCorteAnualVelocidad separa cortes, ordena y descarta filas inválidas', () => {
+  const catalogo = { A1: { nombre: 'ALFA UNO' }, B2: { nombre: 'BETA DOS' }, C3: { nombre: 'CHARLIE TRES' } };
+  const csv = [
+    'Fecha del evento,Semana,Nombre Operador,Velocidad',
+    '03/10/2026,10,ALFA UNO,90',
+    '11/03/2026,45,BETA DOS,101',
+    '11/04/2026,45,BETA DOS,96',
+    '11/05/2026,46,ALFA UNO,89',
+    '11/06/2026,46,SIN CONDUCTOR,99',
+    '12/30/1899,0,BETA DOS,120'
+  ].join('\n');
+  const r = calcularCorteAnualVelocidad({ csvTexto: csv, catalogoOperadores: catalogo, esquemasPorEmpleado: { C3: 'sencillo_24h' } });
+
+  assert.equal(r.descartadosFechaInvalida, 1);
+  assert.equal(r.anual.resumen.totalEventos, 5);
+  assert.equal(r.anual.resumen.eventosSinOperador, 1);
+  assert.equal(r.anual.resumen.eventosIdentificados, 4);
+  assert.equal(r.anual.resumen.criticos, 1);
+  assert.equal(r.segundoSemestre.resumen.totalEventos, 4);
+  assert.equal(r.segundoSemestre.resumen.semanaMin, 45);
+  assert.deepEqual(r.mesesDisponibles, ['2026-03', '2026-11']);
+  assert.equal(r.porMes['2026-11'].resumen.totalEventos, 4);
+  assert.equal(r.porMes['2026-03'].full.find((o) => o.noEmpleado === 'A1').totalEventos, 1);
+
+  assert.deepEqual(r.anual.full.map((o) => o.noEmpleado), ['A1', 'B2']);
+  assert.equal(r.anual.full[1].penalizacionAcumulada, 17);
+  assert.equal(r.anual.sencillo[0].noEmpleado, 'C3');
+  assert.equal(r.anual.sencillo[0].totalEventos, 0);
+  assert.deepEqual(r.segundoSemestre.full.map((o) => o.noEmpleado), ['A1', 'B2']);
+  assert.equal(r.porMes['2026-11'].sencillo.length, 1);
+});
+
+test('calcularCorteAnualVelocidad deja a quien no tiene eventos arriba y excluye esquema excluido', () => {
+  const catalogo = { A1: { nombre: 'ALFA UNO' }, B2: { nombre: 'BETA DOS' }, C3: { nombre: 'CHARLIE TRES' } };
+  const csv = 'Fecha del evento,Semana,Nombre Operador,Velocidad\n05/05/2026,19,ALFA UNO,100\n';
+  const r = calcularCorteAnualVelocidad({ csvTexto: csv, catalogoOperadores: catalogo, esquemasPorEmpleado: { C3: 'excluido' } });
+  assert.deepEqual(r.anual.full.map((o) => o.noEmpleado), ['B2', 'A1']);
+  assert.equal(r.segundoSemestre.full[1].totalEventos, 0);
+  assert.equal(r.segundoSemestre.resumen.totalEventos, 0);
 });
