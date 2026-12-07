@@ -1,6 +1,8 @@
 import { ZONA_HORARIA_MX, normalizarTextoSimple, partesFechaLocal } from './pendientesFallas.js';
 
 export const ESTATUS_OT_CERRADA = new Set(['TERMINADA', 'CERRADA']);
+export const TIPO_CREAR_OT_DIRECTA = 'CREAR_OT_DIRECTA';
+export const ETIQUETA_OT_DIRECTA = 'OT directa (sin checklist)';
 
 const PALABRAS_VACIAS = new Set([
   'a', 'al', 'con', 'de', 'del', 'el', 'en', 'la', 'las', 'lo', 'los',
@@ -108,6 +110,7 @@ export function normalizarRegistroCierre(crudo, indice = 0, opciones = {}) {
   const fechaRealizacion = normalizarFechaRealizacionMX(fechaCruda, ahora, timeZone);
   const comentariosEjecutor = String(obj.comentariosEjecutor ?? obj.comentarios_ejecutor ?? '').trim();
   const evidencia = String(obj.evidencia ?? obj.evidencia_cierre ?? '').trim();
+  const crearDirectaSiNoCoincide = obj.crearDirectaSiNoCoincide === true;
 
   return {
     indice,
@@ -120,7 +123,8 @@ export function normalizarRegistroCierre(crudo, indice = 0, opciones = {}) {
     fechaCruda: String(fechaCruda ?? '').trim(),
     fechaRealizacion,
     comentariosEjecutor,
-    evidencia
+    evidencia,
+    crearDirectaSiNoCoincide
   };
 }
 
@@ -260,6 +264,7 @@ export function planearImportacionCierresOT({
   registros = [],
   ordenesAbiertas = [],
   gruposPendientes = [],
+  permitirCrearDirecta = false,
   ahora = Date.now(),
   timeZone = ZONA_HORARIA_MX
 } = {}) {
@@ -268,6 +273,7 @@ export function planearImportacionCierresOT({
 
   const cerrarOT = [];
   const crearYCerrarOT = [];
+  const crearOTDirecta = [];
   const sinCoincidencia = [];
 
   const otsReclamadas = new Map();
@@ -413,6 +419,18 @@ export function planearImportacionCierresOT({
       ? `Unidad ${registro.unidad} tiene registros, pero ninguna OT abierta ni falla SIN OT disponible coincide con "${registro.palabrasClave.join(', ') || registro.sistemas.join(', ')}".`
       : `La unidad ${registro.unidad} no tiene OTs abiertas ni fallas SIN OT pendientes en los reportes cargados.`;
 
+    if (permitirCrearDirecta === true || registro.crearDirectaSiNoCoincide) {
+      crearOTDirecta.push({
+        id: `fila-${indice}`,
+        indice,
+        tipo: TIPO_CREAR_OT_DIRECTA,
+        etiqueta: ETIQUETA_OT_DIRECTA,
+        registro,
+        seleccionadaPorDefecto: false
+      });
+      return;
+    }
+
     sinCoincidencia.push({
       id: `fila-${indice}`,
       indice,
@@ -425,11 +443,13 @@ export function planearImportacionCierresOT({
   return {
     cerrarOT,
     crearYCerrarOT,
+    crearOTDirecta,
     sinCoincidencia,
     totales: {
       total: registros.length,
       cerrarOT: cerrarOT.length,
       crearYCerrarOT: crearYCerrarOT.length,
+      crearOTDirecta: crearOTDirecta.length,
       sinCoincidencia: sinCoincidencia.length
     }
   };
@@ -478,4 +498,40 @@ export function construirActualizacionCierreOT(orden = {}, datos = {}, opciones 
   }
 
   return actualizacion;
+}
+
+export function construirOTDirecta({ registro = {}, folio, id, estatus = 'CERRADA', creadoPor = '' } = {}, opciones = {}) {
+  const { ahora = Date.now() } = opciones;
+  const ejecucion = construirActualizacionCierreOT({}, registro, opciones);
+  const iso = new Date(ahora).toISOString();
+  const sistemas = registro.sistemas || [];
+  const comentarios = String(registro.comentariosEjecutor || '').trim();
+  const sistemaTexto = sistemas.join(' / ') || 'General';
+  return {
+    id,
+    folio_ot: folio,
+    estatus,
+    origen: 'TALLER_DIRECTO',
+    unidad: registro.unidad,
+    sistemas,
+    sistema: sistemaTexto,
+    mecanico: registro.mecanico || '',
+    electromecanico: ejecucion.electromecanico || '',
+    supervisor: registro.supervisor || '',
+    supervisor_mantenimiento: ejecucion.supervisor_mantenimiento || '',
+    fecha_realizacion: ejecucion.fecha_realizacion,
+    comentarios_ejecutor: comentarios,
+    evidencia: registro.evidencia || '',
+    ...(ejecucion.evidencia_cierre ? { evidencia_cierre: ejecucion.evidencia_cierre } : {}),
+    fallas_detalle: sistemas.length
+      ? sistemas.map((sistema) => ({ sistema, descripcion: comentarios }))
+      : [{ sistema: sistemaTexto, descripcion: comentarios }],
+    descripcion_falla: comentarios || sistemaTexto,
+    reporte_id: null,
+    folio_checklist: 'SIN CHECKLIST',
+    creado_por: creadoPor,
+    fecha_apertura: iso,
+    updated_at: iso,
+    cerrada_at: iso
+  };
 }

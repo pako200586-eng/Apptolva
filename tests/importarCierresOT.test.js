@@ -11,6 +11,7 @@ import {
   normalizarFechaRealizacionMX,
   normalizarRegistroCierre,
   normalizarUnidadOT,
+  construirOTDirecta,
   planearImportacionCierresOT
 } from '../apptolva_bitacora/js/importarCierresOT.js';
 import { ZONA_HORARIA_MX } from '../apptolva_bitacora/js/pendientesFallas.js';
@@ -295,4 +296,53 @@ test('admin.html restricts batch OT controls and CSV/PDF exports exclusively to 
   assert.match(html, /id="btnCerrarSeleccionadasOT"[^>]*class="hidden\b/);
   assert.doesNotMatch(html, /doc\(db,\s*['"]cierres_masivos_ot['"]/);
   assert.doesNotMatch(html, /collection\(db,\s*['"]cierres_masivos_ot['"]/);
+});
+
+test('classifies unmatched records as CREAR_OT_DIRECTA only when enabled', () => {
+  const registros = [
+    { unidad: '14096', sistemas: ['FRENOS'], palabrasClave: ['balatas'], mecanico: 'Carlos', fechaRealizacion: '2026-11-27' },
+    { unidad: '14097', sistemas: ['SUSPENSION'], crearDirectaSiNoCoincide: true, fechaRealizacion: '2026-11-27' },
+    { unidad: '', sistemas: ['FRENOS'] }
+  ];
+
+  const sinBandera = planearImportacionCierresOT({ registros });
+  assert.equal(sinBandera.crearOTDirecta.length, 1);
+  assert.equal(sinBandera.crearOTDirecta[0].registro.unidad, '14097');
+  assert.equal(sinBandera.sinCoincidencia.length, 2);
+
+  const conBandera = planearImportacionCierresOT({ registros, permitirCrearDirecta: true });
+  assert.equal(conBandera.totales.crearOTDirecta, 2);
+  assert.equal(conBandera.totales.sinCoincidencia, 1);
+  const [item] = conBandera.crearOTDirecta;
+  assert.equal(item.tipo, 'CREAR_OT_DIRECTA');
+  assert.equal(item.etiqueta, 'OT directa (sin checklist)');
+  assert.equal(item.seleccionadaPorDefecto, false);
+});
+
+test('builds direct OT document without checklist report', () => {
+  const [registro] = [normalizarRegistroCierre({
+    unidad: 'T14096',
+    sistemas: ['FRENOS', 'SUSPENSION'],
+    mecanico: 'Carlos Ruiz',
+    supervisor: 'Pedro Palomec',
+    fechaRealizacion: '2026-11-27',
+    comentariosEjecutor: 'Cambio de balatas',
+    evidencia: 'Foto 1'
+  })];
+  const ot = construirOTDirecta({ registro, id: 'abc', folio: 200, estatus: 'TERMINADA', creadoPor: 'admin@apptolva.com' });
+  assert.equal(ot.estatus, 'TERMINADA');
+  assert.equal(ot.origen, 'TALLER_DIRECTO');
+  assert.equal(ot.unidad, '14096');
+  assert.deepEqual(ot.sistemas, ['FRENOS', 'SUSPENSION']);
+  assert.equal(ot.mecanico, 'Carlos Ruiz');
+  assert.equal(ot.supervisor, 'Pedro Palomec');
+  assert.equal(ot.fecha_realizacion, '2026-11-27');
+  assert.equal(ot.comentarios_ejecutor, 'Cambio de balatas');
+  assert.equal(ot.evidencia, 'Foto 1');
+  assert.equal(ot.fallas_detalle.length, 2);
+  assert.equal(ot.fallas_detalle[0].descripcion, 'Cambio de balatas');
+  assert.equal(ot.reporte_id, null);
+  assert.equal(ot.folio_checklist, 'SIN CHECKLIST');
+  assert.equal(ot.creado_por, 'admin@apptolva.com');
+  assert.equal(ot.folio_ot, 200);
 });
