@@ -1,6 +1,34 @@
+import { CATALOGO_SEMILLA, TIPOS_EQUIPO, normalizarEconomico } from './catalogoEquipos.js';
 import { ZONA_HORARIA_MX, normalizarTextoSimple, partesFechaLocal } from './pendientesFallas.js';
 
 export const ESTATUS_OT_CERRADA = new Set(['TERMINADA', 'CERRADA']);
+export const SUPERVISORES_OT = Object.freeze([
+  Object.freeze({ nombre: 'Luis Antonio Alvarado Aquino', cargo: 'Supervisor de Mantenimiento' }),
+  Object.freeze({ nombre: 'Ing. Bernardino Cruz', cargo: 'Jefe de Transporte' })
+]);
+export const SUPERVISOR_POR_DEFECTO = SUPERVISORES_OT[0].nombre;
+
+export function supervisorOficial(valor) {
+  const buscado = normalizarTextoSimple(valor);
+  return SUPERVISORES_OT.find((item) => normalizarTextoSimple(item.nombre) === buscado)?.nombre || '';
+}
+
+const ETIQUETA_TIPO_EQUIPO = {
+  [TIPOS_EQUIPO.TRACTO]: 'TRACTOCAMIÓN',
+  [TIPOS_EQUIPO.TOLVA]: 'TOLVA',
+  [TIPOS_EQUIPO.DOLLY]: 'DOLLY',
+  [TIPOS_EQUIPO.UTILITARIA]: 'UTILITARIA'
+};
+
+// Prioriza el catálogo sincronizado; si no hay coincidencia usa la semilla. Sin dato, no inventa "TRACTOCAMIÓN".
+export function tipoEquipoDeUnidad(unidad, equipos = []) {
+  const economico = normalizarEconomico(unidad);
+  if (!economico) return 'EQUIPO';
+  const buscar = (lista) => (Array.isArray(lista) ? lista : []).find((equipo) => String(equipo?.economico) === economico);
+  const equipo = buscar(equipos) || buscar(CATALOGO_SEMILLA);
+  return ETIQUETA_TIPO_EQUIPO[equipo?.tipo] || 'EQUIPO';
+}
+
 export const TIPO_CREAR_OT_DIRECTA = 'CREAR_OT_DIRECTA';
 export const ETIQUETA_OT_DIRECTA = 'OT directa (sin checklist)';
 
@@ -98,14 +126,14 @@ export function extraerRegistrosJsonCierres(contenido) {
 }
 
 export function normalizarRegistroCierre(crudo, indice = 0, opciones = {}) {
-  const { ahora = Date.now(), timeZone = ZONA_HORARIA_MX } = opciones;
+  const { ahora = Date.now(), timeZone = ZONA_HORARIA_MX, supervisorGlobal = '' } = opciones;
   const obj = crudo && typeof crudo === 'object' ? crudo : {};
   const unidadOriginal = String(obj.unidad ?? obj.economico ?? obj.unitId ?? '').trim();
   const unidad = normalizarUnidadOT(unidadOriginal);
   const palabrasClave = normalizarListaTexto(obj.palabrasClave ?? obj.palabras_clave);
   const sistemas = normalizarListaTexto(obj.sistemas ?? obj.sistema);
   const mecanico = String(obj.mecanico ?? obj.electromecanico ?? '').trim();
-  const supervisor = String(obj.supervisor ?? obj.supervisor_mantenimiento ?? '').trim();
+  const supervisor = supervisorOficial(supervisorGlobal) || String(obj.supervisor ?? obj.supervisor_mantenimiento ?? '').trim();
   const fechaCruda = obj.fechaRealizacion ?? obj.fecha_realizacion ?? '';
   const fechaRealizacion = normalizarFechaRealizacionMX(fechaCruda, ahora, timeZone);
   const comentariosEjecutor = String(obj.comentariosEjecutor ?? obj.comentarios_ejecutor ?? '').trim();
@@ -265,6 +293,7 @@ export function planearImportacionCierresOT({
   ordenesAbiertas = [],
   gruposPendientes = [],
   permitirCrearDirecta = false,
+  supervisorGlobal = '',
   ahora = Date.now(),
   timeZone = ZONA_HORARIA_MX
 } = {}) {
@@ -280,7 +309,7 @@ export function planearImportacionCierresOT({
   const firmasPendientesReclamadas = new Set();
 
   registros.forEach((crudo, indice) => {
-    const registro = normalizarRegistroCierre(crudo, indice, { ahora, timeZone });
+    const registro = normalizarRegistroCierre(crudo, indice, { ahora, timeZone, supervisorGlobal });
 
     if (!registro.unidad) {
       sinCoincidencia.push({
@@ -501,7 +530,8 @@ export function construirActualizacionCierreOT(orden = {}, datos = {}, opciones 
 }
 
 export function construirOTDirecta({ registro = {}, folio, id, estatus = 'CERRADA', creadoPor = '' } = {}, opciones = {}) {
-  const { ahora = Date.now() } = opciones;
+  const { ahora = Date.now(), equipos = [] } = opciones;
+  const tipoEquipo = tipoEquipoDeUnidad(registro.unidad, equipos);
   const ejecucion = construirActualizacionCierreOT({}, registro, opciones);
   const iso = new Date(ahora).toISOString();
   const sistemas = registro.sistemas || [];
@@ -513,6 +543,9 @@ export function construirOTDirecta({ registro = {}, folio, id, estatus = 'CERRAD
     estatus,
     origen: 'TALLER_DIRECTO',
     unidad: registro.unidad,
+    tipo_equipo: tipoEquipo,
+    componente: tipoEquipo,
+    unidad_componente: registro.unidad,
     sistemas,
     sistema: sistemaTexto,
     mecanico: registro.mecanico || '',
@@ -524,9 +557,9 @@ export function construirOTDirecta({ registro = {}, folio, id, estatus = 'CERRAD
     evidencia: registro.evidencia || '',
     ...(ejecucion.evidencia_cierre ? { evidencia_cierre: ejecucion.evidencia_cierre } : {}),
     fallas_detalle: sistemas.length
-      ? sistemas.map((sistema) => ({ sistema, descripcion: comentarios }))
-      : [{ sistema: sistemaTexto, descripcion: comentarios }],
-    descripcion_falla: comentarios || sistemaTexto,
+      ? sistemas.map((sistema) => ({ componente: tipoEquipo, economico_componente: registro.unidad, sistema, descripcion: comentarios }))
+      : [{ componente: tipoEquipo, economico_componente: registro.unidad, sistema: sistemaTexto, descripcion: comentarios }],
+    descripcion_falla: `${tipoEquipo} ${registro.unidad} | ${sistemaTexto}: ${comentarios || 'Trabajo directo sin checklist'}`,
     reporte_id: null,
     folio_checklist: 'SIN CHECKLIST',
     creado_por: creadoPor,

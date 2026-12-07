@@ -441,6 +441,9 @@
               <button id="btnImportarCierresOT" type="button" class="hidden rounded-md border border-[#7c2d12] bg-white px-3 py-1.5 text-xs font-black text-[#7c2d12] shadow-sm hover:bg-orange-100">
                 <i class="fas fa-file-import mr-1"></i>Importar Cierres OT (JSON)
               </button>
+              <button id="btnOTRapida" type="button" class="hidden rounded-md border border-[#294936] bg-white px-3 py-1.5 text-xs font-black text-[#294936] shadow-sm hover:bg-green-50">
+                <i class="fas fa-bolt mr-1"></i>OT Rápida (Sin Checklist)
+              </button>
               <input id="inputImportarCierresOT" type="file" accept=".json,application/json" class="hidden">
               <button id="btnCerrarSeleccionadasOT" type="button" disabled class="hidden rounded-md bg-[#294936] px-3 py-1.5 text-xs font-black text-white shadow-sm hover:bg-[#203b2b] disabled:cursor-not-allowed disabled:opacity-50">
                 <i class="fas fa-check-double mr-1"></i>Cerrar seleccionadas (0)
@@ -702,7 +705,11 @@
             <input name="proveedor_externo" maxlength="200" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-normal normal-case">
           </label>
           <label class="text-xs font-bold uppercase text-slate-600">Supervisor mantenimiento
-            <input name="supervisor_mantenimiento" maxlength="200" placeholder="Pedro Palomec" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-normal normal-case">
+            <select name="supervisor_mantenimiento" class="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-normal normal-case">
+              <option value="">Sin asignar</option>
+              <option value="Luis Antonio Alvarado Aquino">Luis Antonio Alvarado Aquino (Supervisor de Mantenimiento)</option>
+              <option value="Ing. Bernardino Cruz">Ing. Bernardino Cruz (Jefe de Transporte)</option>
+            </select>
           </label>
           <label class="text-xs font-bold uppercase text-slate-600">Fecha de realización
             <input name="fecha_realizacion" type="date" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-normal">
@@ -752,6 +759,13 @@
             <input type="checkbox" id="importarOTCrearDirecta" class="h-4 w-4 accent-[#294936]">
             Crear OT directa si no hay coincidencia (trabajos de patio sin checklist)
           </label>
+          <label class="flex items-center gap-2 text-xs font-bold uppercase text-slate-600">Supervisor
+            <select id="importarOTSupervisor" class="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-bold normal-case text-slate-700">
+              <option value="" selected>Usar el del JSON</option>
+              <option value="Luis Antonio Alvarado Aquino">Luis Antonio Alvarado Aquino</option>
+              <option value="Ing. Bernardino Cruz">Ing. Bernardino Cruz</option>
+            </select>
+          </label>
           <div class="flex flex-wrap gap-2">
             <button type="button" id="importarOTMarcarTodas" class="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100">Marcar accionables</button>
             <button type="button" id="importarOTDesmarcarTodas" class="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100">Desmarcar todas</button>
@@ -764,6 +778,54 @@
           <button type="button" id="importarOTConfirmar" class="rounded-md bg-[#294936] px-4 py-2 text-sm font-black text-white hover:bg-[#203b2b] disabled:cursor-not-allowed disabled:opacity-50">Confirmar y aplicar (0)</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- MODAL: OT RÁPIDA SIN CHECKLIST -->
+  <div id="modalOTRapida" class="fixed inset-0 z-40 hidden items-start justify-center overflow-y-auto bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="otRapidaTitulo">
+    <div class="panel-card my-6 w-full max-w-lg rounded-lg bg-white">
+      <div class="flex items-center justify-between border-b border-orange-100 bg-orange-50 px-4 py-3">
+        <h2 id="otRapidaTitulo" class="font-black text-[#7c2d12]">OT Rápida (Sin Checklist)</h2>
+        <button type="button" id="otRapidaClose" class="rounded-md px-2 py-1 text-lg font-black text-slate-500 hover:bg-white" aria-label="Cerrar">&times;</button>
+      </div>
+      <form id="otRapidaForm" class="space-y-3 p-4">
+        <label class="block text-xs font-bold uppercase text-slate-600">Unidad (económico)
+          <input name="unidad" list="otRapidaUnidades" required maxlength="20" autocomplete="off" inputmode="numeric" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-3 text-sm font-normal normal-case">
+          <datalist id="otRapidaUnidades"></datalist>
+          <span id="otRapidaTipo" class="mt-1 block text-xs font-bold normal-case text-slate-500" role="status"></span>
+        </label>
+        <label class="block text-xs font-bold uppercase text-slate-600">Sistema(s)
+          <input name="sistemas" required maxlength="200" placeholder="Ej. FRENOS, SUSPENSIÓN" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-3 text-sm font-normal normal-case">
+        </label>
+        <label class="block text-xs font-bold uppercase text-slate-600">Descripción del trabajo realizado
+          <textarea name="comentarios" required rows="3" maxlength="1000" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-normal normal-case"></textarea>
+        </label>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="block text-xs font-bold uppercase text-slate-600">Mecánico / Ejecutor
+            <input name="mecanico" required maxlength="200" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-3 text-sm font-normal normal-case">
+          </label>
+          <label class="block text-xs font-bold uppercase text-slate-600">Supervisor
+            <select name="supervisor" class="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-3 text-sm font-normal normal-case">
+              <option value="Luis Antonio Alvarado Aquino" selected>Luis Antonio Alvarado Aquino</option>
+              <option value="Ing. Bernardino Cruz">Ing. Bernardino Cruz</option>
+            </select>
+          </label>
+          <label class="block text-xs font-bold uppercase text-slate-600">Fecha de realización
+            <input name="fecha" type="date" required class="mt-1 w-full rounded-md border border-slate-300 px-3 py-3 text-sm font-normal">
+          </label>
+          <label class="block text-xs font-bold uppercase text-slate-600">Estatus
+            <select name="estatus" class="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-3 text-sm font-normal normal-case">
+              <option value="TERMINADA" selected>TERMINADA</option>
+              <option value="CERRADA">CERRADA</option>
+            </select>
+          </label>
+        </div>
+        <p id="otRapidaError" role="alert" class="hidden rounded-md bg-red-50 px-3 py-2 text-xs font-bold text-red-700"></p>
+        <div class="flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-3">
+          <button type="button" id="otRapidaCancelar" class="rounded-md border border-slate-300 bg-white px-4 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50">Cancelar</button>
+          <button type="submit" id="otRapidaGuardar" class="rounded-md bg-[#294936] px-4 py-3 text-sm font-black text-white hover:bg-[#203b2b] disabled:cursor-not-allowed disabled:opacity-50">Guardar OT</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -790,7 +852,11 @@
             <input name="electromecanico" maxlength="200" placeholder="Dejar vacío para conservar asignado" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-normal normal-case">
           </label>
           <label class="text-xs font-bold uppercase text-slate-600">Supervisor mantenimiento (opcional)
-            <input name="supervisor_mantenimiento" maxlength="200" placeholder="Dejar vacío para conservar actual" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-normal normal-case">
+            <select name="supervisor_mantenimiento" class="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-normal normal-case">
+              <option value="">Conservar actual</option>
+              <option value="Luis Antonio Alvarado Aquino">Luis Antonio Alvarado Aquino (Supervisor de Mantenimiento)</option>
+              <option value="Ing. Bernardino Cruz">Ing. Bernardino Cruz (Jefe de Transporte)</option>
+            </select>
           </label>
         </div>
         <label class="flex items-center gap-2 text-xs font-bold text-slate-600">
@@ -835,7 +901,7 @@
     import * as pendientesFallas from "./js/pendientesFallas.js";
     import * as importarCierresOT from "./js/importarCierresOT.js";
     import * as dashboardPeriodo from "./js/dashboardPeriodo.js";
-    import { ESTADOS_EQUIPO, equiposFaltantes, idEquipo, normalizarEconomico, puedeAdministrarCatalogo, validarCatalogo } from "./js/catalogoEquipos.js";
+    import { CATALOGO_SEMILLA, ESTADOS_EQUIPO, equiposFaltantes, idEquipo, normalizarEconomico, puedeAdministrarCatalogo, validarCatalogo } from "./js/catalogoEquipos.js";
     import * as rankingOperadores from "./js/rankingOperadores.js";
     import { iniciarSincronizacionOperadores } from "./js/sincronizarOperadores.js";
 
@@ -1798,7 +1864,7 @@
       document.querySelectorAll('.btn-accion-admin').forEach((element) => {
         element.classList.toggle('hidden', !esAdmin);
       });
-      ['exportCsv', 'exportPdf', 'btnImportarCierresOT', 'btnCerrarSeleccionadasOT', 'th-ot-select'].forEach((id) => {
+      ['exportCsv', 'exportPdf', 'btnImportarCierresOT', 'btnOTRapida', 'btnCerrarSeleccionadasOT', 'th-ot-select'].forEach((id) => {
         $(id)?.classList.toggle('hidden', !esSuperAdmin);
       });
       if (typeof sincronizarVisibilidadSeleccionOTs === 'function') {
@@ -4009,7 +4075,10 @@
       $('segResumen').innerHTML = `<strong>Unidad:</strong> ${escapeHtml(orden?.unidad || 'N/A')} · <strong>Componente:</strong> ${escapeHtml(componentesOT)} · <strong>Sistema:</strong> ${escapeHtml(orden?.sistema || '')}<br>${escapeHtml(descripcionOT).replace(/\n/g, '<br>')}`;
       form.elements.estatus.value = orden?.estatus || 'NUEVA';
       CAMPOS_SEGUIMIENTO.forEach((campo) => {
-        form.elements[campo].value = orden?.[campo] || '';
+        const valor = orden?.[campo] || '';
+        form.elements[campo].value = campo === 'supervisor_mantenimiento'
+          ? importarCierresOT.supervisorOficial(valor)
+          : valor;
       });
       form.querySelectorAll('input, textarea, select').forEach((element) => {
         element.disabled = !esAdmin;
@@ -4391,6 +4460,17 @@
       return { orden: creada, incidenciasVinculadas: resultado.incidencias_vinculadas || 0 };
     }
 
+    async function asegurarCatalogoEquipos() {
+      if (catalogoState.equipos.length) return catalogoState.equipos;
+      try {
+        const snapshot = await getDocs(collection(db, 'catalogo_equipos'));
+        catalogoState.equipos = snapshot.docs.map((documento) => documento.data());
+      } catch (error) {
+        console.warn('No se pudo leer el catálogo de equipos; se usa la semilla local.', error);
+      }
+      return catalogoState.equipos;
+    }
+
     async function crearOTDirecta(registro, estatusObjetivo) {
       if (!esCorreoSuperAdmin() || state.role !== 'admin') {
         throw new Error('Esta acción está restringida al administrador autorizado.');
@@ -4399,6 +4479,7 @@
         throw new Error('Estatus de cierre no válido.');
       }
       const usuario = auth.currentUser?.email || state.user?.email || 'Supervisor (panel)';
+      const equipos = await asegurarCatalogoEquipos();
       const otId = crypto.randomUUID().replace(/-/g, '');
       const segId = crypto.randomUUID().replace(/-/g, '');
       const refContador = doc(db, 'sistema', 'contadores');
@@ -4416,7 +4497,7 @@
         const nuevoFolio = Math.max(maxFolioLocal, folioGuardado) + 1;
         const datosOT = importarCierresOT.construirOTDirecta({
           registro, folio: nuevoFolio, id: otId, estatus: estatusObjetivo, creadoPor: usuario
-        });
+        }, { equipos });
         transaction.set(refContador, { folio_ot_actual: nuevoFolio }, { merge: true });
         transaction.set(refOT, datosOT);
         transaction.set(refSeguimiento, {
@@ -4449,6 +4530,7 @@
       contextoImportacionOT = null;
       const crearDirecta = $('importarOTCrearDirecta');
       if (crearDirecta) crearDirecta.checked = false;
+      if ($('importarOTSupervisor')) $('importarOTSupervisor').value = '';
       const progreso = $('importarOTProgreso');
       if (progreso) {
         progreso.textContent = '';
@@ -4610,12 +4692,8 @@
         contextoImportacionOT = { registros, ordenes, gruposPendientes, nombre: archivo.name };
         const crearDirecta = $('importarOTCrearDirecta');
         if (crearDirecta) crearDirecta.checked = false;
-        const plan = importarCierresOT.planearImportacionCierresOT({
-          registros,
-          ordenesAbiertas: ordenes,
-          gruposPendientes
-        });
-        renderVistaPreviaImportacionOT(plan, archivo.name);
+        if ($('importarOTSupervisor')) $('importarOTSupervisor').value = '';
+        replanificarImportacionOT();
       } catch (error) {
         console.error('Error al analizar JSON de cierres OT:', error);
         showToast(error.message || 'No se pudo leer el archivo JSON.');
@@ -4623,17 +4701,21 @@
       }
     });
 
-    $('importarOTCrearDirecta')?.addEventListener('change', (event) => {
+    function replanificarImportacionOT() {
       if (!contextoImportacionOT || ejecucionLoteActiva) return;
       const { registros, ordenes, gruposPendientes, nombre } = contextoImportacionOT;
       const plan = importarCierresOT.planearImportacionCierresOT({
         registros,
         ordenesAbiertas: ordenes,
         gruposPendientes,
-        permitirCrearDirecta: event.target.checked
+        permitirCrearDirecta: Boolean($('importarOTCrearDirecta')?.checked),
+        supervisorGlobal: $('importarOTSupervisor')?.value || ''
       });
       renderVistaPreviaImportacionOT(plan, nombre);
-    });
+    }
+
+    $('importarOTCrearDirecta')?.addEventListener('change', replanificarImportacionOT);
+    $('importarOTSupervisor')?.addEventListener('change', replanificarImportacionOT);
 
     $('importarOTMarcarTodas')?.addEventListener('click', () => {
       document.querySelectorAll('#importarOTLista .chk-importar-ot').forEach((chk) => { chk.checked = true; });
@@ -4730,6 +4812,96 @@
       } finally {
         ejecucionLoteActiva = false;
         actualizarBotonConfirmarImportacion();
+      }
+    });
+
+    function cerrarModalOTRapida(forzar = false) {
+      if (ejecucionLoteActiva && !forzar) return;
+      $('modalOTRapida')?.classList.add('hidden');
+      $('modalOTRapida')?.classList.remove('flex');
+    }
+
+    function actualizarTipoOTRapida() {
+      const valor = $('otRapidaForm').elements.unidad.value;
+      const aviso = $('otRapidaTipo');
+      if (!normalizarEconomico(valor)) { aviso.textContent = ''; return; }
+      const tipo = importarCierresOT.tipoEquipoDeUnidad(valor, catalogoState.equipos);
+      aviso.textContent = tipo === 'EQUIPO' ? 'Unidad no encontrada en el catálogo.' : `Tipo de equipo: ${tipo}`;
+      aviso.classList.toggle('text-red-700', tipo === 'EQUIPO');
+    }
+
+    $('btnOTRapida')?.addEventListener('click', async () => {
+      if (!esCorreoSuperAdmin() || state.role !== 'admin') {
+        showToast('Esta acción está restringida al administrador autorizado.');
+        return;
+      }
+      const form = $('otRapidaForm');
+      form.reset();
+      form.elements.fecha.value = importarCierresOT.fechaHoyLocalMX();
+      $('otRapidaError').classList.add('hidden');
+      $('otRapidaTipo').textContent = '';
+      $('modalOTRapida').classList.remove('hidden');
+      $('modalOTRapida').classList.add('flex');
+      const equipos = await asegurarCatalogoEquipos();
+      const lista = equipos.length ? equipos : CATALOGO_SEMILLA;
+      $('otRapidaUnidades').innerHTML = lista
+        .filter((equipo) => equipo.estado !== ESTADOS_EQUIPO.INACTIVO)
+        .map((equipo) => `<option value="${escapeHtml(equipo.economico)}">${escapeHtml(equipo.tipo)}</option>`)
+        .join('');
+    });
+    $('otRapidaForm')?.elements.unidad.addEventListener('input', actualizarTipoOTRapida);
+    $('otRapidaClose')?.addEventListener('click', () => cerrarModalOTRapida());
+    $('otRapidaCancelar')?.addEventListener('click', () => cerrarModalOTRapida());
+
+    $('otRapidaForm')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!esCorreoSuperAdmin() || state.role !== 'admin') {
+        showToast('Esta acción está restringida al administrador autorizado.');
+        return;
+      }
+      const form = event.target;
+      const error = $('otRapidaError');
+      error.classList.add('hidden');
+      const unidad = importarCierresOT.normalizarUnidadOT(form.elements.unidad.value);
+      const sistemas = form.elements.sistemas.value.split(/[,;|]+/).map((x) => x.trim()).filter(Boolean);
+      const equipos = await asegurarCatalogoEquipos();
+      const tipo = importarCierresOT.tipoEquipoDeUnidad(unidad, equipos);
+      const fecha = importarCierresOT.normalizarFechaRealizacionMX(form.elements.fecha.value);
+      const mensaje = !unidad || tipo === 'EQUIPO' ? 'La unidad no existe en el catálogo de equipos.'
+        : !sistemas.length ? 'Indica al menos un sistema.'
+        : !form.elements.comentarios.value.trim() ? 'Describe el trabajo realizado.'
+        : !form.elements.mecanico.value.trim() ? 'Indica el mecánico o ejecutor.'
+        : !fecha ? 'La fecha de realización no es válida.' : '';
+      if (mensaje) {
+        error.textContent = mensaje;
+        error.classList.remove('hidden');
+        return;
+      }
+      const boton = $('otRapidaGuardar');
+      boton.disabled = true;
+      ejecucionLoteActiva = true;
+      try {
+        const registro = importarCierresOT.normalizarRegistroCierre({
+          unidad,
+          sistemas,
+          mecanico: form.elements.mecanico.value,
+          supervisor: form.elements.supervisor.value,
+          fechaRealizacion: fecha,
+          comentariosEjecutor: form.elements.comentarios.value
+        });
+        const { orden } = await crearOTDirecta(registro, form.elements.estatus.value);
+        ejecucionLoteActiva = false;
+        cerrarModalOTRapida(true);
+        renderDashboard();
+        await cargarOrdenes(true);
+        showToast(`OT ${window.etiquetasOT.folioOrden(orden)} creada (${form.elements.estatus.value}).`);
+      } catch (err) {
+        console.error('Error al crear OT rápida:', err);
+        error.textContent = err.message || 'No se pudo guardar la OT.';
+        error.classList.remove('hidden');
+      } finally {
+        ejecucionLoteActiva = false;
+        boton.disabled = false;
       }
     });
 
@@ -4861,6 +5033,7 @@
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
       if (!$('modalImportarCierresOT')?.classList.contains('hidden')) cerrarModalImportacionOT();
+      if (!$('modalOTRapida')?.classList.contains('hidden')) cerrarModalOTRapida();
       if (!$('modalCerrarSeleccionadasOT')?.classList.contains('hidden')) cerrarModalCerrarSeleccionadas();
     });
 

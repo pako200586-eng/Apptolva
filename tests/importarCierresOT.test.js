@@ -11,7 +11,11 @@ import {
   normalizarFechaRealizacionMX,
   normalizarRegistroCierre,
   normalizarUnidadOT,
+  SUPERVISORES_OT,
+  SUPERVISOR_POR_DEFECTO,
   construirOTDirecta,
+  supervisorOficial,
+  tipoEquipoDeUnidad,
   planearImportacionCierresOT
 } from '../apptolva_bitacora/js/importarCierresOT.js';
 import { ZONA_HORARIA_MX } from '../apptolva_bitacora/js/pendientesFallas.js';
@@ -37,7 +41,7 @@ test('normalizes unit ids, keywords, and Mexico City local realization dates', (
     palabrasClave: 'fuga de aire, balatas ; manguera',
     sistemas: 'FRENOS',
     mecanico: 'Carlos Ruiz',
-    supervisor: 'Pedro Palomec',
+    supervisor: 'Luis Antonio Alvarado Aquino',
     fechaRealizacion: '2026-11-27',
     comentariosEjecutor: 'Se cambió manguera y se ajustaron balatas',
     evidencia: 'Foto WhatsApp taller'
@@ -46,7 +50,7 @@ test('normalizes unit ids, keywords, and Mexico City local realization dates', (
   assert.deepEqual(reg.palabrasClave, ['fuga de aire', 'balatas', 'manguera']);
   assert.deepEqual(reg.sistemas, ['FRENOS']);
   assert.equal(reg.mecanico, 'Carlos Ruiz');
-  assert.equal(reg.supervisor, 'Pedro Palomec');
+  assert.equal(reg.supervisor, 'Luis Antonio Alvarado Aquino');
   assert.equal(reg.evidencia, 'Foto WhatsApp taller');
 });
 
@@ -137,7 +141,7 @@ test('plans JSON batch import into (a) close open OT, (b) create & close new OT,
         palabrasClave: ['aceite', 'arrastre'],
         sistemas: ['HIDRÁULICO'],
         mecanico: 'Mario Díaz',
-        supervisor: 'Pedro Palomec',
+        supervisor: 'Luis Antonio Alvarado Aquino',
         fechaRealizacion: '2026-11-27',
         comentariosEjecutor: 'Se cambiaron sellos del motor de arrastre',
         evidencia: 'Foto #44'
@@ -182,7 +186,7 @@ test('plans JSON batch import into (a) close open OT, (b) create & close new OT,
 test('construirActualizacionCierreOT preserves assigned mechanic when left blank and appends evidence', () => {
   const ordenExistente = {
     electromecanico: 'Juan Mecánico',
-    supervisor_mantenimiento: 'Pedro Palomec',
+    supervisor_mantenimiento: 'Luis Antonio Alvarado Aquino',
     comentarios_ejecutor: 'Diagnóstico previo'
   };
 
@@ -195,7 +199,7 @@ test('construirActualizacionCierreOT preserves assigned mechanic when left blank
   }, { ahora: '2026-11-28T01:30:00Z' });
 
   assert.equal(conservando.electromecanico, 'Juan Mecánico');
-  assert.equal(conservando.supervisor_mantenimiento, 'Pedro Palomec');
+  assert.equal(conservando.supervisor_mantenimiento, 'Luis Antonio Alvarado Aquino');
   assert.equal(conservando.fecha_realizacion, '2026-11-27');
   assert.equal(conservando.evidencia_cierre, 'Foto taller 1');
   assert.equal(conservando.comentarios_ejecutor, 'Diagnóstico previo\nReparación terminada\nEvidencia: Foto taller 1');
@@ -236,7 +240,7 @@ test('admin.html restricts batch OT controls and CSV/PDF exports exclusively to 
     'gestion-operadores', 'gestionOperadoresBtn', 'depurarFallasBtn', 'auditFirestoreBtn',
     'backupFirestoreBtn', 'btn-vista-catalogo', 'vista-catalogo', 'btn-vista-ranking',
     'vista-ranking', 'btn-vista-reportes', 'cargarMasAntiguos', 'firestoreAudit',
-    'downloadFirestoreAudit', 'exportCsv', 'exportPdf', 'btnImportarCierresOT',
+    'downloadFirestoreAudit', 'exportCsv', 'exportPdf', 'btnImportarCierresOT', 'btnOTRapida',
     'btnCerrarSeleccionadasOT', 'th-ot-select'
   ];
   const elements = Object.fromEntries(ids.map((id) => [id, element(true)]));
@@ -264,7 +268,7 @@ test('admin.html restricts batch OT controls and CSV/PDF exports exclusively to 
   );
 
   const hidden = (id) => elements[id].classList.contains('hidden');
-  const restringidos = ['exportCsv', 'exportPdf', 'btnImportarCierresOT', 'btnCerrarSeleccionadasOT', 'th-ot-select'];
+  const restringidos = ['exportCsv', 'exportPdf', 'btnImportarCierresOT', 'btnOTRapida', 'btnCerrarSeleccionadasOT', 'th-ot-select'];
 
   // Otro admin NO puede ver botones restringidos aunque tenga rol admin
   context.aplicarPermisosDeInterfaz();
@@ -293,6 +297,7 @@ test('admin.html restricts batch OT controls and CSV/PDF exports exclusively to 
   assert.match(html, /id="exportCsv"[^>]*class="hidden\b/);
   assert.match(html, /id="exportPdf"[^>]*class="hidden\b/);
   assert.match(html, /id="btnImportarCierresOT"[^>]*class="hidden\b/);
+  assert.match(html, /id="btnOTRapida"[^>]*class="hidden\b/);
   assert.match(html, /id="btnCerrarSeleccionadasOT"[^>]*class="hidden\b/);
   assert.doesNotMatch(html, /doc\(db,\s*['"]cierres_masivos_ot['"]/);
   assert.doesNotMatch(html, /collection\(db,\s*['"]cierres_masivos_ot['"]/);
@@ -324,7 +329,7 @@ test('builds direct OT document without checklist report', () => {
     unidad: 'T14096',
     sistemas: ['FRENOS', 'SUSPENSION'],
     mecanico: 'Carlos Ruiz',
-    supervisor: 'Pedro Palomec',
+    supervisor: 'Luis Antonio Alvarado Aquino',
     fechaRealizacion: '2026-11-27',
     comentariosEjecutor: 'Cambio de balatas',
     evidencia: 'Foto 1'
@@ -335,7 +340,7 @@ test('builds direct OT document without checklist report', () => {
   assert.equal(ot.unidad, '14096');
   assert.deepEqual(ot.sistemas, ['FRENOS', 'SUSPENSION']);
   assert.equal(ot.mecanico, 'Carlos Ruiz');
-  assert.equal(ot.supervisor, 'Pedro Palomec');
+  assert.equal(ot.supervisor, 'Luis Antonio Alvarado Aquino');
   assert.equal(ot.fecha_realizacion, '2026-11-27');
   assert.equal(ot.comentarios_ejecutor, 'Cambio de balatas');
   assert.equal(ot.evidencia, 'Foto 1');
@@ -361,4 +366,45 @@ test('unit with previous non-matching OTs and SIN OT faults becomes CREAR_OT_DIR
   assert.equal(con.totales.crearOTDirecta, 1);
   assert.equal(con.totales.sinCoincidencia, 0);
   assert.equal(con.crearOTDirecta[0].tipo, 'CREAR_OT_DIRECTA');
+});
+
+test('global supervisor override applies to every planned record', () => {
+  const registros = [
+    { unidad: '14096', sistemas: ['FRENOS'], supervisor: 'Otro', crearDirectaSiNoCoincide: true },
+    { unidad: '14097', sistemas: ['MOTOR'], crearDirectaSiNoCoincide: true }
+  ];
+  const base = planearImportacionCierresOT({ registros });
+  assert.equal(base.crearOTDirecta[0].registro.supervisor, 'Otro');
+  assert.equal(base.crearOTDirecta[1].registro.supervisor, '');
+
+  const plan = planearImportacionCierresOT({ registros, supervisorGlobal: 'Ing. Bernardino Cruz' });
+  assert.deepEqual(plan.crearOTDirecta.map((i) => i.registro.supervisor), ['Ing. Bernardino Cruz', 'Ing. Bernardino Cruz']);
+
+  const ignorado = planearImportacionCierresOT({ registros, supervisorGlobal: 'Pedro Inexistente' });
+  assert.equal(ignorado.crearOTDirecta[0].registro.supervisor, 'Otro');
+  assert.deepEqual(SUPERVISORES_OT.map((i) => i.nombre), ['Luis Antonio Alvarado Aquino', 'Ing. Bernardino Cruz']);
+  assert.equal(SUPERVISOR_POR_DEFECTO, 'Luis Antonio Alvarado Aquino');
+  assert.equal(supervisorOficial('  ing. bernardino cruz '), 'Ing. Bernardino Cruz');
+});
+
+test('direct OT uses the real equipment type (TOLVA / DOLLY / TRACTOCAMIÓN)', () => {
+  assert.equal(tipoEquipoDeUnidad('14101'), 'TOLVA');
+  assert.equal(tipoEquipoDeUnidad('T14145'), 'DOLLY');
+  assert.equal(tipoEquipoDeUnidad('14125'), 'TRACTOCAMIÓN');
+  assert.equal(tipoEquipoDeUnidad('99999'), 'EQUIPO');
+  assert.equal(tipoEquipoDeUnidad('99999', [{ economico: '99999', tipo: 'dolly' }]), 'DOLLY');
+
+  const registro = normalizarRegistroCierre({ unidad: 'Tolva 14101', sistemas: ['SUSPENSION'], comentariosEjecutor: 'Cambio de muelle' });
+  const ot = construirOTDirecta({ registro, id: 'x', folio: 1, estatus: 'CERRADA' });
+  assert.equal(ot.tipo_equipo, 'TOLVA');
+  assert.equal(ot.componente, 'TOLVA');
+  assert.equal(ot.fallas_detalle[0].componente, 'TOLVA');
+  assert.match(ot.descripcion_falla, /^TOLVA 14101 \| SUSPENSION: Cambio de muelle/);
+  assert.doesNotMatch(JSON.stringify(ot), /TRACTOCAM/);
+});
+
+test('Pedro Palomec no longer appears in source', () => {
+  for (const f of ['../apptolva_bitacora/admin.html', '../apptolva_bitacora/js/generarPDF_OT.js']) {
+    assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), 'utf8'), /Palomec/);
+  }
 });

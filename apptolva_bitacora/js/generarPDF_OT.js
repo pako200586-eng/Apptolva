@@ -13,7 +13,7 @@
     { sistema: 'CLIMATIZACIÓN', palabrasClave: ['a/c', 'aire acondicionado', 'clima', 'compresor'] }
   ];
 
-  const SUPERVISOR_DEFAULT = 'Pedro Palomec';
+  const SUPERVISOR_DEFAULT = 'Luis Antonio Alvarado Aquino';
 
   const IMAGENES_OT = {
     logo: './img/ot/logo.jpg',
