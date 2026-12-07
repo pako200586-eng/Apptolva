@@ -346,3 +346,19 @@ test('builds direct OT document without checklist report', () => {
   assert.equal(ot.creado_por, 'admin@apptolva.com');
   assert.equal(ot.folio_ot, 200);
 });
+
+test('unit with previous non-matching OTs and SIN OT faults becomes CREAR_OT_DIRECTA when enabled', () => {
+  const registros = [{ unidad: '14096', sistemas: ['MOTOR'], palabrasClave: ['turbo'], fechaRealizacion: '2026-11-27', comentariosEjecutor: 'Cambio de turbo' }];
+  const ordenesAbiertas = [{ id: 'ot1', unidad: '14096', estatus: 'NUEVA', sistema: 'FRENOS', descripcion_falla: 'balatas gastadas' }];
+  const gruposPendientes = [{ unidad: '14096', firma: 'f1', sistema: 'LLANTAS', item: 'Desgaste', descripcion: 'llanta lisa', reportes: [] }];
+
+  const sin = planearImportacionCierresOT({ registros, ordenesAbiertas, gruposPendientes });
+  assert.equal(sin.sinCoincidencia.length, 1);
+  assert.match(sin.sinCoincidencia[0].motivo, /tiene registros/);
+  assert.equal(sin.totales.crearOTDirecta, 0);
+
+  const con = planearImportacionCierresOT({ registros, ordenesAbiertas, gruposPendientes, permitirCrearDirecta: true });
+  assert.equal(con.totales.crearOTDirecta, 1);
+  assert.equal(con.totales.sinCoincidencia, 0);
+  assert.equal(con.crearOTDirecta[0].tipo, 'CREAR_OT_DIRECTA');
+});

@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v155"; // Incremento de versión para forzar actualización
+const CACHE_VERSION = "v156"; // Incremento de versión para forzar actualización
 const CACHE_NAME = `apptolva-cache-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `apptolva-runtime-${CACHE_VERSION}`;
 
