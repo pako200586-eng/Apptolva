@@ -29,6 +29,24 @@ export function tipoEquipoDeUnidad(unidad, equipos = []) {
   return ETIQUETA_TIPO_EQUIPO[equipo?.tipo] || 'EQUIPO';
 }
 
+const RE_LIMPIEZA = /\b(limpi\w*|lav(?:ad\w*|o|ar|ando))\b/;
+const RE_FALLA_REAL = /\b(fuga|falla|fallas|repar\w*|solda\w*|cambi\w*|reemplaz\w*|ajust\w*|freno\w*|balata\w*|llanta\w*|neumatic\w*|luz|luces|electric\w*|suspension|ballesta\w*|compuerta\w*|valvula\w*|aire|perno\w*|rotura|roto\w*|fisura\w*|grieta\w*|seguridad|mecanic\w*)\b/;
+
+// Limpieza/lavado de tolva sin trabajo mecánico ni de seguridad: no genera OT.
+export function esLimpiezaDeTolva(registro = {}, equipos = []) {
+  if (tipoEquipoDeUnidad(registro.unidad, equipos) !== 'TOLVA') return false;
+  const textoRegistro = normalizarTextoSimple([
+    ...(registro.palabrasClave || []), ...(registro.sistemas || []), registro.comentariosEjecutor
+  ].filter(Boolean).join(' '));
+  return RE_LIMPIEZA.test(textoRegistro) && !RE_FALLA_REAL.test(textoRegistro);
+}
+
+export const CORREO_ELIMINAR_OT = 'frank@apptolva.com';
+
+export function puedeEliminarOT(correo, rol = 'admin') {
+  return rol === 'admin' && String(correo || '').trim().toLowerCase() === CORREO_ELIMINAR_OT;
+}
+
 export const TIPO_CREAR_OT_DIRECTA = 'CREAR_OT_DIRECTA';
 export const ETIQUETA_OT_DIRECTA = 'OT directa (sin checklist)';
 
@@ -294,6 +312,7 @@ export function planearImportacionCierresOT({
   gruposPendientes = [],
   permitirCrearDirecta = false,
   supervisorGlobal = '',
+  equipos = [],
   ahora = Date.now(),
   timeZone = ZONA_HORARIA_MX
 } = {}) {
@@ -304,6 +323,7 @@ export function planearImportacionCierresOT({
   const crearYCerrarOT = [];
   const crearOTDirecta = [];
   const sinCoincidencia = [];
+  const omitidas = [];
 
   const otsReclamadas = new Map();
   const firmasPendientesReclamadas = new Set();
@@ -318,6 +338,17 @@ export function planearImportacionCierresOT({
         tipo: 'sin_coincidencia',
         registro,
         motivo: 'El registro no incluye un número de unidad válido.'
+      });
+      return;
+    }
+
+    if (esLimpiezaDeTolva(registro, equipos)) {
+      omitidas.push({
+        id: `fila-${indice}`,
+        indice,
+        tipo: 'omitida_limpieza',
+        registro,
+        motivo: 'Las limpiezas de tolva no generan OT.'
       });
       return;
     }
@@ -474,12 +505,14 @@ export function planearImportacionCierresOT({
     crearYCerrarOT,
     crearOTDirecta,
     sinCoincidencia,
+    omitidas,
     totales: {
       total: registros.length,
       cerrarOT: cerrarOT.length,
       crearYCerrarOT: crearYCerrarOT.length,
       crearOTDirecta: crearOTDirecta.length,
-      sinCoincidencia: sinCoincidencia.length
+      sinCoincidencia: sinCoincidencia.length,
+      omitidas: omitidas.length
     }
   };
 }
@@ -537,15 +570,21 @@ export function construirOTDirecta({ registro = {}, folio, id, estatus = 'CERRAD
   const sistemas = registro.sistemas || [];
   const comentarios = String(registro.comentariosEjecutor || '').trim();
   const sistemaTexto = sistemas.join(' / ') || 'General';
+  const economico = registro.unidad;
+  const enTolva = tipoEquipo === 'TOLVA';
+  const enDolly = tipoEquipo === 'DOLLY';
   return {
     id,
     folio_ot: folio,
     estatus,
     origen: 'TALLER_DIRECTO',
-    unidad: registro.unidad,
+    unidad: enTolva || enDolly ? '' : economico,
+    unidad_busqueda: economico,
+    ...(enTolva ? { tolva1: economico } : {}),
+    ...(enDolly ? { dolly: economico } : {}),
     tipo_equipo: tipoEquipo,
     componente: tipoEquipo,
-    unidad_componente: registro.unidad,
+    unidad_componente: economico,
     sistemas,
     sistema: sistemaTexto,
     mecanico: registro.mecanico || '',

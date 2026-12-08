@@ -118,7 +118,9 @@
         }).join('\n')
       : (falla.includes('\n')
           ? falla.split('\n').map((linea) => `• ${linea.trim()}`).join('\n')
-          : `${componente}${sistema ? ` | ${sistema}` : ''}: ${falla}`);
+          : (/^[^|\n:]+\|[^:\n]+:/.test(falla)
+          ? falla
+          : `${componente}${sistema ? ` | ${sistema}` : ''}: ${falla}`));
     const descripcionFinal = window.etiquetasOT && !fallasLista.length
       ? window.etiquetasOT.descripcionConEconomicos(descripcion, payload)
       : descripcion;
@@ -126,7 +128,7 @@
     const esEmergencia = ordenData.tipo_reporte === 'emergencia' || /^EMG-/i.test(texto(ordenData.folio_ot));
     return {
       folioOT: ordenData.folio_ot ? window.etiquetasOT.folioOrden(ordenData) : (pick('folio') || 'S/F'),
-      unidad: pick('unidad'),
+      unidad: pick('unidad') || 'N/A',
       operador: pick('operador'),
       electromecanico: pick('electromecanico'),
       proveedor: pick('proveedor_externo', 'proveedor'),
@@ -356,11 +358,12 @@
 
     dibujarOT(doc, datos, imagenes);
 
-    const nombreArchivo = `${datos.folioOT}${datos.unidad ? `_${datos.unidad}` : ''}`.replace(/[^\w.-]+/g, '_');
+    const nombreArchivo = `${datos.folioOT}${(() => { const ref = [datos.unidad, datos.tolva1, datos.dolly].find((v) => v && v !== 'N/A'); return ref ? `_${ref}` : ''; })()}`.replace(/[^\w.-]+/g, '_');
     doc.save(`${nombreArchivo}.pdf`);
     return doc;
   }
 
   window.CATALOGO_SISTEMAS_OT = CATALOGO_SISTEMAS;
   window.imprimirOT_Bachoco = imprimirOT_Bachoco;
+  window.construirDatosOT_Bachoco = construirDatosOT;
 })();

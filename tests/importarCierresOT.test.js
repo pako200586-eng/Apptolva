@@ -16,7 +16,8 @@ import {
   construirOTDirecta,
   supervisorOficial,
   tipoEquipoDeUnidad,
-  planearImportacionCierresOT
+  planearImportacionCierresOT,
+  puedeEliminarOT
 } from '../apptolva_bitacora/js/importarCierresOT.js';
 import { ZONA_HORARIA_MX } from '../apptolva_bitacora/js/pendientesFallas.js';
 
@@ -337,7 +338,8 @@ test('builds direct OT document without checklist report', () => {
   const ot = construirOTDirecta({ registro, id: 'abc', folio: 200, estatus: 'TERMINADA', creadoPor: 'admin@apptolva.com' });
   assert.equal(ot.estatus, 'TERMINADA');
   assert.equal(ot.origen, 'TALLER_DIRECTO');
-  assert.equal(ot.unidad, '14096');
+  assert.equal(ot.unidad, '');
+  assert.equal(ot.tolva1, '14096');
   assert.deepEqual(ot.sistemas, ['FRENOS', 'SUSPENSION']);
   assert.equal(ot.mecanico, 'Carlos Ruiz');
   assert.equal(ot.supervisor, 'Luis Antonio Alvarado Aquino');
@@ -407,4 +409,73 @@ test('Pedro Palomec no longer appears in source', () => {
   for (const f of ['../apptolva_bitacora/admin.html', '../apptolva_bitacora/js/generarPDF_OT.js']) {
     assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), 'utf8'), /Palomec/);
   }
+});
+
+function datosPdfDeOT(orden) {
+  const window = {};
+  const context = vm.createContext({ window, globalThis: window });
+  vm.runInContext(readFileSync(new URL('../apptolva_bitacora/js/etiquetasOT.js', import.meta.url), 'utf8'), context);
+  vm.runInContext(readFileSync(new URL('../apptolva_bitacora/js/generarPDF_OT.js', import.meta.url), 'utf8'), context);
+  return window.construirDatosOT_Bachoco(orden);
+}
+
+test('construirOTDirecta ubica TOLVA y DOLLY en su casilla y conserva la unidad del tracto', () => {
+  const crear = (unidad) => construirOTDirecta({
+    registro: normalizarRegistroCierre({ unidad, sistemas: ['ESTRUCTURA'], comentariosEjecutor: 'Soldadura de travesaño', mecanico: 'Ana', fechaRealizacion: '2026-11-27' }),
+    id: 'x', folio: 300
+  });
+  const tolva = crear('14118');
+  assert.equal(tolva.unidad, '');
+  assert.equal(tolva.tolva1, '14118');
+  assert.equal(tolva.unidad_busqueda, '14118');
+  const dolly = crear('14143');
+  assert.equal(dolly.unidad, '');
+  assert.equal(dolly.dolly, '14143');
+  const tracto = crear('14121');
+  assert.equal(tracto.unidad, '14121');
+  assert.equal(tracto.tolva1, undefined);
+  assert.equal(tracto.dolly, undefined);
+
+  const datos = datosPdfDeOT(tolva);
+  assert.equal(datos.unidad, 'N/A');
+  assert.equal(datos.tolva1, '14118');
+});
+
+test('el PDF imprime la descripción de una OT directa sin prefijo duplicado', () => {
+  const ot = construirOTDirecta({
+    registro: normalizarRegistroCierre({ unidad: '14118', sistemas: ['ESTRUCTURA'], comentariosEjecutor: 'Soldadura de travesaño', mecanico: 'Ana', fechaRealizacion: '2026-11-27' }),
+    id: 'x', folio: 301
+  });
+  const { descripcion } = datosPdfDeOT(ot);
+  assert.equal(descripcion, 'TOLVA 14118 | ESTRUCTURA: Soldadura de travesaño');
+  assert.equal(descripcion.match(/TOLVA/g).length, 1);
+});
+
+test('puedeEliminarOT y btnEliminarOT son exclusivos de frank@apptolva.com', () => {
+  assert.equal(puedeEliminarOT('frank@apptolva.com'), true);
+  assert.equal(puedeEliminarOT(' Frank@Apptolva.com '), true);
+  assert.equal(puedeEliminarOT('otro@apptolva.com'), false);
+  assert.equal(puedeEliminarOT('frank@apptolva.com', 'operador'), false);
+  assert.equal(puedeEliminarOT(''), false);
+
+  const html = readFileSync(new URL('../apptolva_bitacora/admin.html', import.meta.url), 'utf8');
+  assert.match(html, /id="btnEliminarOT"[^>]*class="hidden /);
+  assert.match(html, /classList\.toggle\('hidden', !importarCierresOT\.puedeEliminarOT\(/);
+  assert.match(html, /\['falla_ot_cobertura', 'ot_por_reporte', 'ot_seguimiento'\]/);
+});
+
+test('planearImportacionCierresOT omite limpiezas de tolva pero no trabajos mecánicos', () => {
+  const plan = planearImportacionCierresOT({
+    registros: [
+      { unidad: '14118', sistemas: ['ESTRUCTURA'], comentariosEjecutor: 'Limpieza y lavado de tolva' },
+      { unidad: '14118', sistemas: ['ESTRUCTURA'], comentariosEjecutor: 'Limpieza y soldadura de compuerta' },
+      { unidad: '14121', sistemas: ['GENERAL'], comentariosEjecutor: 'Limpieza de cabina' }
+    ],
+    permitirCrearDirecta: true
+  });
+  assert.equal(plan.omitidas.length, 1);
+  assert.equal(plan.omitidas[0].indice, 0);
+  assert.equal(plan.omitidas[0].motivo, 'Las limpiezas de tolva no generan OT.');
+  assert.equal(plan.totales.omitidas, 1);
+  assert.deepEqual(plan.crearOTDirecta.map((item) => item.indice), [1, 2]);
 });

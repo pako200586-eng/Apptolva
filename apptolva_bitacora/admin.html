@@ -804,6 +804,7 @@
           <textarea name="comentarios_operador" rows="3" maxlength="2000" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-normal normal-case"></textarea>
         </label>
         <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" id="btnEliminarOT" class="hidden min-h-11 rounded-md bg-red-600 px-4 py-2 text-sm font-black text-white hover:bg-red-700 disabled:opacity-60"><i class="fas fa-trash mr-2"></i>Eliminar OT</button>
           <button type="submit" value="guardar" class="rounded-md bg-[#294936] px-4 py-2 text-sm font-black text-white hover:bg-[#203b2b] disabled:opacity-60">Guardar</button>
           <button type="submit" value="pdf" class="rounded-md bg-[#7c2d12] px-4 py-2 text-sm font-black text-white hover:bg-[#5f220e] disabled:opacity-60"><i class="fas fa-file-pdf mr-2"></i>Guardar y generar PDF</button>
         </div>
@@ -2036,7 +2037,7 @@
         if (fields.type && record.type === 'checklist') {
           valores.push(record.payload?.tolva1, record.payload?.dolly, record.payload?.tolva2);
         }
-        if (fields.unit === 'unidad') valores.push(record.tractoAsociado);
+        if (fields.unit === 'unidad') valores.push(record.tractoAsociado, record.unidad_busqueda, record.tolva1, record.dolly);
         if (!valores.some((valor) => String(valor || '').toLowerCase().includes(unit.toLowerCase()))) return false;
       }
       if (operator && !String(record[fields.operator] || '').toLowerCase().includes(operator.toLowerCase())) return false;
@@ -4076,7 +4077,7 @@
             const baseArrastre = ordenes.filter((orden) => {
               const { unit, operator } = state.appliedFilters;
               if (unit) {
-                const valores = [orden.unidad, orden.tractoAsociado];
+                const valores = [orden.unidad, orden.tractoAsociado, orden.unidad_busqueda, orden.tolva1, orden.dolly];
                 if (!valores.some((valor) => String(valor || '').toLowerCase().includes(unit.toLowerCase()))) return false;
               }
               if (operator && !String(orden.operador || '').toLowerCase().includes(operator.toLowerCase())) return false;
@@ -4330,9 +4331,52 @@
       form.querySelectorAll('button[type="submit"]').forEach((button) => {
         button.classList.toggle('hidden', !esAdmin);
       });
+      const btnEliminar = $('btnEliminarOT');
+      btnEliminar.disabled = false;
+      btnEliminar.classList.toggle('hidden', !importarCierresOT.puedeEliminarOT(auth?.currentUser?.email, state.role));
       $('modalSeguimiento').classList.remove('hidden');$('modalSeguimiento').classList.add('flex');
       cargarHistorialOT(orden.id);
     }
+
+    async function eliminarOrdenTrabajo(orden) {
+      if (!importarCierresOT.puedeEliminarOT(auth?.currentUser?.email, state.role)) {
+        throw new Error('Esta acción está restringida al administrador autorizado.');
+      }
+      const otId = String(orden.id);
+      const vinculados = [];
+      for (const coleccion of ['falla_ot_cobertura', 'ot_por_reporte', 'ot_seguimiento']) {
+        const snapshot = await getDocsFromServer(fsQuery(collection(db, coleccion), fsWhere('ot_id', '==', otId)));
+        snapshot.forEach((documento) => vinculados.push(documento.ref));
+      }
+      // No se toca sistema/contadores: el folio eliminado no se reutiliza.
+      await runTransaction(db, async (transaction) => {
+        vinculados.forEach((ref) => transaction.delete(ref));
+        transaction.delete(doc(db, 'ordenes_trabajo', otId));
+      });
+      return vinculados.length;
+    }
+
+    $('btnEliminarOT').addEventListener('click', async () => {
+      const orden = ordenEnSeguimiento;
+      if (!orden) return;
+      const folio = window.etiquetasOT.folioOrden(orden);
+      const unidad = orden.unidad || orden.unidad_busqueda || orden.unidad_componente || 'N/A';
+      if (!window.confirm(`¿Eliminar definitivamente ${folio} (unidad ${unidad})?\n\nSe borrará la OT y sus vínculos de cobertura y seguimiento. Esta acción no se puede deshacer.`)) return;
+      const boton = $('btnEliminarOT');
+      boton.disabled = true;
+      try {
+        await eliminarOrdenTrabajo(orden);
+        dashState.ordenes = (dashState.ordenes || []).filter((item) => String(item.id) !== String(orden.id));
+        selectedOtIds.delete(String(orden.id));
+        cerrarSeguimiento();
+        showToast(`${folio} eliminada.`);
+        await Promise.all([cargarOrdenes(true), cargarFallas(), cargarDashboard(true)]);
+      } catch (error) {
+        console.error('Error al eliminar OT:', error);
+        showToast(error.message || 'No se pudo eliminar la OT.');
+        boton.disabled = false;
+      }
+    });
 
     $('segCerrar').addEventListener('click', cerrarSeguimiento);$('modalSeguimiento').addEventListener('click', (event) => {
       if (event.target === $('modalSeguimiento')) cerrarSeguimiento();
@@ -4792,6 +4836,7 @@
         <span class="rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-sky-800">Genera y cierra OT nueva: ${plan.totales.crearYCerrarOT}</span>
         <span class="rounded-full border border-violet-200 bg-violet-50 px-3 py-1 text-violet-800">OT directa: ${plan.totales.crearOTDirecta || 0}</span>
         <span class="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-rose-800">Sin coincidencia: ${plan.totales.sinCoincidencia}</span>
+        <span class="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-slate-700">Omitidas (limpieza): ${plan.totales.omitidas || 0}</span>
       `;
 
       const bloques = [];
@@ -4901,6 +4946,27 @@
           </section>`);
       }
 
+      if (plan.omitidas?.length) {
+        const filasO = plan.omitidas.map((item) => {
+          const reg = item.registro;
+          return `
+            <div class="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="rounded bg-slate-600 px-2 py-0.5 font-black text-white">Omitida</span>
+                <strong class="text-sm text-slate-800">Unidad ${escapeHtml(reg.unidad || reg.unidadOriginal || 'S/N')}</strong>
+                <span class="text-slate-500">Fila #${item.indice + 1}</span>
+              </div>
+              <p class="mt-1 font-bold text-slate-700">${escapeHtml(item.motivo)}</p>
+              ${reg.comentariosEjecutor ? `<p class="mt-0.5 italic text-slate-500">“${escapeHtml(reg.comentariosEjecutor)}”</p>` : ''}
+            </div>`;
+        }).join('');
+        bloques.push(`
+          <section class="space-y-2">
+            <h3 class="text-xs font-black uppercase tracking-wide text-slate-700">d) Omitidas — solo informativo (${plan.omitidas.length})</h3>
+            <div class="space-y-2">${filasO}</div>
+          </section>`);
+      }
+
       const lista = $('importarOTLista');
       lista.innerHTML = bloques.join('') || '<p class="text-sm font-bold text-slate-500">No se encontraron elementos para mostrar.</p>';
       lista.querySelectorAll('.chk-importar-ot').forEach((chk) => {
@@ -4953,7 +5019,8 @@
         ordenesAbiertas: ordenes,
         gruposPendientes,
         permitirCrearDirecta: Boolean($('importarOTCrearDirecta')?.checked),
-        supervisorGlobal: $('importarOTSupervisor')?.value || ''
+        supervisorGlobal: $('importarOTSupervisor')?.value || '',
+        equipos: catalogoState.equipos
       });
       renderVistaPreviaImportacionOT(plan, nombre);
     }
@@ -5355,7 +5422,7 @@
         if (fields.type && record.type === 'checklist') {
           valores.push(record.payload?.tolva1, record.payload?.dolly, record.payload?.tolva2);
         }
-        if (fields.unit === 'unidad') valores.push(record.tractoAsociado);
+        if (fields.unit === 'unidad') valores.push(record.tractoAsociado, record.unidad_busqueda, record.tolva1, record.dolly);
         if (!valores.some((valor) => String(valor || '').toLowerCase().includes(unit.toLowerCase()))) return false;
       }
       if (operator && !String(record[fields.operator] || '').toLowerCase().includes(operator.toLowerCase())) return false;
@@ -5837,7 +5904,7 @@
         ? 'Terminadas / cerradas totales'
         : `Cerradas en ${etiquetaPeriodo}`;
       $('kpiUnidadesDetenidas').textContent = new Set(
-        ordenesPeriodo.abiertasEnPeriodo.map((orden) => String(orden.unidad || '').trim()).filter(Boolean)
+        ordenesPeriodo.abiertasEnPeriodo.map((orden) => String(orden.unidad || orden.unidad_busqueda || '').trim()).filter(Boolean)
       ).size;
       $('kpiUnidadesDetenidasSub').textContent = esHistorico
         ? 'Con OT abierta en taller'
