@@ -406,7 +406,7 @@
             <p id="ranking-preview-estado" role="status" class="mt-3 text-xs text-slate-500">Sube el CSV de alertas y guárdalo como borrador el martes, o calcula la vista previa con ambos CSV.</p>
           </div>
 
-          <div id="ranking-resumen" class="hidden grid gap-4 lg:grid-cols-2"></div>
+          <div id="ranking-resumen" class="hidden grid gap-4 lg:grid-cols-3"></div>
 
           <div id="ranking-preview-panel" class="panel-card hidden overflow-hidden rounded-lg">
             <div class="border-b border-orange-100 bg-orange-50 px-4 py-3">
@@ -432,7 +432,7 @@
             </div>
           </div>
 
-          <details id="ranking-historico" class="panel-card rounded-lg">
+          <details id="historico-bloque" class="panel-card rounded-lg">
             <summary class="cursor-pointer px-4 py-3 font-black text-[#7c2d12]">Histórico de Velocidad (Anual / Mensual)</summary>
             <div class="space-y-4 border-t border-orange-100 p-4">
               <div class="grid gap-3 md:grid-cols-[1fr_auto_auto] md:items-end">
@@ -442,10 +442,10 @@
                 <button id="historico-calcular" type="button" class="min-h-11 rounded-lg bg-[#7c2d12] px-4 py-2 text-sm font-black text-white">Calcular Vista Previa</button>
                 <button id="historico-publicar" type="button" disabled class="min-h-11 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-black text-white disabled:opacity-50">Publicar Histórico</button>
               </div>
-              <p id="historico-estado" role="status" class="text-xs text-slate-500">Carga el CSV anual de Samsara y calcula la vista previa antes de publicar.</p>
+              <p id="historico-estado" role="status" class="text-xs text-slate-500">Carga el CSV, calcula la vista previa y publícala.</p>
               <div id="historico-preview" class="hidden space-y-4">
                 <div id="historico-kpis" class="grid grid-cols-2 gap-2 md:grid-cols-4"></div>
-                <div class="grid gap-3 sm:grid-cols-2">
+                <div class="grid gap-3 sm:grid-cols-3">
                   <label class="block text-sm font-bold text-slate-700">Periodo
                     <select id="historico-periodo" class="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm">
                       <option value="anual">Año Completo</option>
@@ -456,10 +456,56 @@
                   <label id="historico-mes-wrap" class="hidden block text-sm font-bold text-slate-700">Mes
                     <select id="historico-mes" class="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm"></select>
                   </label>
+                  <label class="block text-sm font-bold text-slate-700">Categoría
+                    <select id="historico-categoria" class="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm">
+                      <option value="full_48h">Full 48h</option>
+                      <option value="full_24h">Full 24h</option>
+                      <option value="sencillo_24h">Sencillo 24h</option>
+                    </select>
+                  </label>
                 </div>
-                <div class="grid gap-4 lg:grid-cols-2">
-                  <div><h4 class="mb-2 text-sm font-black text-emerald-800">Top 5 Mejores (Menor incidencia)</h4><ol id="historico-top" class="space-y-1 text-sm"></ol></div>
-                  <div><h4 class="mb-2 text-sm font-black text-red-800">Área de Atención (Mayor reincidencia)</h4><ol id="historico-atencion" class="space-y-1 text-sm"></ol></div>
+                <div>
+                  <h4 class="mb-2 text-sm font-black text-red-800">Reincidentes (mayor a menor)</h4>
+                  <ol id="historico-lista" class="space-y-1 text-sm"></ol>
+                </div>
+              </div>
+            </div>
+          </details>
+          <details id="alertas-bloque" class="panel-card rounded-lg">
+            <summary class="cursor-pointer px-4 py-3 font-black text-[#7c2d12]">Histórico de Alertas Samsara (Anual / Mensual)</summary>
+            <div class="space-y-4 border-t border-orange-100 p-4">
+              <div class="grid gap-3 md:grid-cols-[1fr_auto_auto] md:items-end">
+                <label class="block text-sm font-bold text-slate-700">CSV anual de alertas Samsara (cámara)
+                  <input id="alertas-csv" type="file" accept=".csv,text/csv" class="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm">
+                </label>
+                <button id="alertas-calcular" type="button" class="min-h-11 rounded-lg bg-[#7c2d12] px-4 py-2 text-sm font-black text-white">Calcular Vista Previa</button>
+                <button id="alertas-publicar" type="button" disabled class="min-h-11 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-black text-white disabled:opacity-50">Publicar Histórico de Alertas</button>
+              </div>
+              <p id="alertas-estado" role="status" class="text-xs text-slate-500">Carga el CSV, calcula la vista previa y publícala.</p>
+              <div id="alertas-preview" class="hidden space-y-4">
+                <div id="alertas-kpis" class="grid grid-cols-2 gap-2 md:grid-cols-4"></div>
+                <div class="grid gap-3 sm:grid-cols-3">
+                  <label class="block text-sm font-bold text-slate-700">Periodo
+                    <select id="alertas-periodo" class="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm">
+                      <option value="anual">Año Completo</option>
+                      <option value="segundoSemestre">2do Semestre</option>
+                      <option value="mes">Mes</option>
+                    </select>
+                  </label>
+                  <label id="alertas-mes-wrap" class="hidden block text-sm font-bold text-slate-700">Mes
+                    <select id="alertas-mes" class="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm"></select>
+                  </label>
+                  <label class="block text-sm font-bold text-slate-700">Categoría
+                    <select id="alertas-categoria" class="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm">
+                      <option value="full_48h">Full 48h</option>
+                      <option value="full_24h">Full 24h</option>
+                      <option value="sencillo_24h">Sencillo 24h</option>
+                    </select>
+                  </label>
+                </div>
+                <div>
+                  <h4 class="mb-2 text-sm font-black text-red-800">Reincidentes (mayor a menor)</h4>
+                  <ol id="alertas-lista" class="space-y-1 text-sm"></ol>
                 </div>
               </div>
             </div>
@@ -1440,6 +1486,11 @@
         ...rankingBase.full.posiciones.map((operador) => ({ ...operador, categoriaEtiqueta: 'Full' })),
         ...rankingBase.sencillo.posiciones.map((operador) => ({ ...operador, categoriaEtiqueta: 'Sencillo' }))
       ];
+      const segmentosPorCategoria = (ranking) => [
+        ['Full 48h', rankingOperadores.filtrarSegmentoPorEsquema(ranking.full, 'full_48h')],
+        ['Full 24h', rankingOperadores.filtrarSegmentoPorEsquema(ranking.full, 'full_24h')],
+        ['Sencillo 24h', rankingOperadores.filtrarSegmentoPorEsquema(ranking.sencillo, 'sencillo_24h')]
+      ];
       $('ranking-preview-body').innerHTML = posiciones.map((operador) => `
         <tr class="${rankingState.excluidosSemana[operador.noEmpleado] ? 'bg-slate-100 text-slate-400' : ''}">
           <td class="px-3 py-2">
@@ -1455,9 +1506,9 @@
           <td class="px-3 py-2 text-right font-black">${operador.total}</td>
         </tr>`).join('');
       $('ranking-preview-panel').classList.remove('hidden');
-      $('ranking-resumen').innerHTML =
-        renderResumenRankingCategoria('Categoría Full', rankingState.preview.full)
-        + renderResumenRankingCategoria('Categoría Sencillo', rankingState.preview.sencillo);
+      $('ranking-resumen').innerHTML = segmentosPorCategoria(rankingState.preview)
+        .map(([titulo, segmento]) => renderResumenRankingCategoria(titulo, segmento))
+        .join('');
       $('ranking-resumen').classList.remove('hidden');
     }
 
@@ -1638,7 +1689,6 @@
       }
     }
 
-    const historicoState = { resultado: null };
     const MESES_CORTOS_HISTORICO = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
     function esquemasRankingActuales() {
@@ -1649,130 +1699,155 @@
       return esquemas;
     }
 
-    function corteHistoricoSeleccionado() {
-      const resultado = historicoState.resultado;
-      if (!resultado) return null;
-      const periodo = $('historico-periodo').value;
-      if (periodo === 'mes') return resultado.porMes[$('historico-mes').value] || null;
-      return resultado[periodo];
-    }
+    // Histórico anual genérico (velocidad / alertas): misma UI, distinto cálculo y documento.
+    function crearHistoricoAdmin({ pref, calcular, docId, claveTotal, kpis, detalleFila, etiquetaPublicado }) {
+      const historico = { resultado: null };
+      const corteActual = () => {
+        const r = historico.resultado;
+        if (!r) return null;
+        const periodo = $(`${pref}-periodo`).value;
+        return periodo === 'mes' ? r.porMes[$(`${pref}-mes`).value] || null : r[periodo];
+      };
 
-    function renderListaHistorico(id, filas, claseBase) {
-      const lista = $(id);
-      lista.replaceChildren();
-      for (const fila of filas) {
-        const li = document.createElement('li');
-        li.className = `rounded-lg border px-3 py-2 ${claseBase}`;
-        const nombre = document.createElement('strong');
-        nombre.textContent = fila.nombre;
-        li.append(nombre, ` — ${fila.totalEventos} eventos · ${fila.criticos} críticos (≥100) · Máx ${fila.velocidadMax} km/h`);
-        lista.append(li);
-      }
-      if (!filas.length) {
-        const li = document.createElement('li');
-        li.className = 'text-slate-500';
-        li.textContent = 'Sin datos.';
-        lista.append(li);
-      }
-    }
+      function render() {
+        const r = historico.resultado;
+        if (!r) return;
+        $(`${pref}-kpis`).replaceChildren(...kpis(r.anual.resumen).map(([titulo, valor]) => {
+          const caja = document.createElement('div');
+          caja.className = 'rounded-lg border border-orange-100 bg-orange-50 p-3';
+          const t = document.createElement('p');
+          t.className = 'text-xs font-bold uppercase text-slate-500';
+          t.textContent = titulo;
+          const v = document.createElement('p');
+          v.className = 'text-xl font-black text-[#7c2d12]';
+          v.textContent = String(valor);
+          caja.append(t, v);
+          return caja;
+        }));
 
-    function renderHistoricoPreview() {
-      const resultado = historicoState.resultado;
-      if (!resultado) return;
-      const { resumen } = resultado.anual;
-      const identificados = resumen.totalEventos ? Math.round((resumen.eventosIdentificados / resumen.totalEventos) * 100) : 0;
-      const kpis = [
-        ['Total eventos', resumen.totalEventos],
-        ['Críticos ≥100', resumen.criticos],
-        ['% Identificados', `${identificados}%`],
-        ['Semanas', resumen.semanaMin === null ? '—' : `${resumen.semanaMin}–${resumen.semanaMax}`]
-      ];
-      $('historico-kpis').replaceChildren(...kpis.map(([titulo, valor]) => {
-        const caja = document.createElement('div');
-        caja.className = 'rounded-lg border border-orange-100 bg-orange-50 p-3';
-        const t = document.createElement('p');
-        t.className = 'text-xs font-bold uppercase text-slate-500';
-        t.textContent = titulo;
-        const v = document.createElement('p');
-        v.className = 'text-xl font-black text-[#7c2d12]';
-        v.textContent = String(valor);
-        caja.append(t, v);
-        return caja;
-      }));
+        const selectMes = $(`${pref}-mes`);
+        if (!selectMes.options.length) {
+          for (const clave of r.mesesDisponibles) {
+            const opcion = document.createElement('option');
+            opcion.value = clave;
+            opcion.textContent = `${MESES_CORTOS_HISTORICO[Number(clave.slice(5, 7)) - 1]} ${clave.slice(0, 4)}`;
+            selectMes.append(opcion);
+          }
+        }
+        $(`${pref}-mes-wrap`).classList.toggle('hidden', $(`${pref}-periodo`).value !== 'mes');
 
-      const selectMes = $('historico-mes');
-      if (!selectMes.options.length) {
-        for (const clave of resultado.mesesDisponibles) {
-          const opcion = document.createElement('option');
-          opcion.value = clave;
-          opcion.textContent = `${MESES_CORTOS_HISTORICO[Number(clave.slice(5, 7)) - 1]} ${clave.slice(0, 4)}`;
-          selectMes.append(opcion);
+        const corte = corteActual();
+        const filas = (corte?.[$(`${pref}-categoria`).value] || []).filter((f) => f[claveTotal] > 0);
+        const lista = $(`${pref}-lista`);
+        lista.replaceChildren();
+        if (!filas.length) {
+          const vacio = document.createElement('li');
+          vacio.className = 'text-slate-500';
+          vacio.textContent = 'Sin incidencias registradas en este periodo';
+          lista.append(vacio);
+          return;
+        }
+        for (const fila of filas) {
+          const li = document.createElement('li');
+          li.className = 'rounded-lg border border-red-200 bg-red-50 px-3 py-2';
+          const nombre = document.createElement('strong');
+          nombre.textContent = `${fila.posicion}. ${fila.nombre}`;
+          li.append(nombre, ` — ${detalleFila(fila)}`);
+          lista.append(li);
         }
       }
-      $('historico-mes-wrap').classList.toggle('hidden', $('historico-periodo').value !== 'mes');
 
-      const corte = corteHistoricoSeleccionado();
-      const todos = corte ? [...corte.full, ...corte.sencillo].sort(rankingOperadores.ordenarOperadoresVelocidad) : [];
-      renderListaHistorico('historico-top', todos.slice(0, 5), 'border-emerald-200 bg-emerald-50');
-      renderListaHistorico('historico-atencion', todos.filter((f) => f.totalEventos > 0).slice(-5).reverse(), 'border-red-200 bg-red-50');
+      async function calcularVistaPrevia() {
+        if (state.rankingSemanal !== true) {
+          showToast('El Ranking está reservado al responsable autorizado.');
+          return;
+        }
+        const archivo = $(`${pref}-csv`).files?.[0];
+        if (!archivo) {
+          $(`${pref}-estado`).textContent = 'Selecciona el CSV anual.';
+          return;
+        }
+        try {
+          $(`${pref}-estado`).textContent = 'Calculando histórico...';
+          historico.resultado = calcular({
+            csvTexto: await archivo.text(),
+            catalogoOperadores: window.CATALOGO_OPERADORES || {},
+            esquemasPorEmpleado: esquemasRankingActuales()
+          });
+          $(`${pref}-mes`).replaceChildren();
+          $(`${pref}-preview`).classList.remove('hidden');
+          $(`${pref}-publicar`).disabled = false;
+          render();
+          $(`${pref}-estado`).textContent = `Vista previa lista. Filas descartadas por fecha inválida o de otro año: ${historico.resultado.descartadosFechaInvalida}.`;
+        } catch (error) {
+          console.error(`No se pudo calcular ${docId}:`, error);
+          $(`${pref}-estado`).textContent = error.message;
+          showToast(error.message || 'No se pudo calcular el histórico.');
+        }
+      }
+
+      async function publicar() {
+        if (state.rankingSemanal !== true) {
+          showToast('El Ranking está reservado al responsable autorizado.');
+          return;
+        }
+        const resultado = historico.resultado;
+        if (!resultado) return;
+        const boton = $(`${pref}-publicar`);
+        boton.disabled = true;
+        try {
+          await setDoc(doc(db, 'ranking_semanal', `${docId}_${resultado.anio}`), {
+            ...JSON.parse(JSON.stringify(resultado)),
+            updatedAt: new Date().toISOString(),
+            publicadoPor: auth.currentUser?.email || state.user?.email || ''
+          });
+          $(`${pref}-estado`).textContent = `${etiquetaPublicado} ${resultado.anio} publicado correctamente.`;
+          showToast(`${etiquetaPublicado} publicado.`);
+        } catch (error) {
+          console.error(`No se pudo publicar ${docId}:`, error);
+          $(`${pref}-estado`).textContent = error.message;
+          showToast(error.message || 'No se pudo publicar el histórico.');
+        } finally {
+          boton.disabled = false;
+        }
+      }
+
+      $(`${pref}-calcular`).addEventListener('click', calcularVistaPrevia);
+      $(`${pref}-publicar`).addEventListener('click', publicar);
+      for (const id of ['periodo', 'mes', 'categoria']) $(`${pref}-${id}`).addEventListener('change', render);
     }
 
-    async function calcularHistoricoVelocidad() {
-      if (state.rankingSemanal !== true) {
-        showToast('El Ranking está reservado al responsable autorizado.');
-        return;
-      }
-      const archivo = $('historico-csv').files?.[0];
-      if (!archivo) {
-        $('historico-estado').textContent = 'Selecciona el CSV anual de velocidad (data65).';
-        return;
-      }
-      try {
-        $('historico-estado').textContent = 'Calculando histórico...';
-        historicoState.resultado = rankingOperadores.calcularCorteAnualVelocidad({
-          csvTexto: await archivo.text(),
-          catalogoOperadores: window.CATALOGO_OPERADORES || {},
-          esquemasPorEmpleado: esquemasRankingActuales()
-        });
-        $('historico-mes').replaceChildren();
-        $('historico-preview').classList.remove('hidden');
-        $('historico-publicar').disabled = false;
-        renderHistoricoPreview();
-        const { descartadosFechaInvalida } = historicoState.resultado;
-        $('historico-estado').textContent = `Vista previa lista. Filas descartadas por fecha inválida o de otro año: ${descartadosFechaInvalida}.`;
-      } catch (error) {
-        console.error('No se pudo calcular el histórico:', error);
-        $('historico-estado').textContent = error.message;
-        showToast(error.message || 'No se pudo calcular el histórico.');
-      }
-    }
+    const resumenKpisVelocidad = (r) => [
+      ['Total eventos', r.totalEventos],
+      ['Críticos ≥100', r.criticos],
+      ['% Identificados', `${r.totalEventos ? Math.round((r.eventosIdentificados / r.totalEventos) * 100) : 0}%`],
+      ['Semanas', r.semanaMin === null ? '—' : `${r.semanaMin}–${r.semanaMax}`]
+    ];
+    const resumenKpisAlertas = (r) => [
+      ['Disparos', r.totalDisparos],
+      ['Aplican', r.aplican],
+      ['No aplican', r.noAplican],
+      ['Críticas', r.criticas]
+    ];
 
-    async function publicarHistoricoVelocidad() {
-      if (state.rankingSemanal !== true) {
-        showToast('El Ranking está reservado al responsable autorizado.');
-        return;
-      }
-      const resultado = historicoState.resultado;
-      if (!resultado) return;
-      const boton = $('historico-publicar');
-      boton.disabled = true;
-      try {
-        const publicado = {
-          ...JSON.parse(JSON.stringify(resultado)),
-          updatedAt: new Date().toISOString(),
-          publicadoPor: auth.currentUser?.email || state.user?.email || ''
-        };
-        await setDoc(doc(db, 'ranking_semanal', `anual_velocidad_${resultado.anio}`), publicado);
-        $('historico-estado').textContent = `Histórico ${resultado.anio} publicado correctamente.`;
-        showToast('Histórico de velocidad publicado.');
-      } catch (error) {
-        console.error('No se pudo publicar el histórico:', error);
-        $('historico-estado').textContent = error.message;
-        showToast(error.message || 'No se pudo publicar el histórico.');
-      } finally {
-        boton.disabled = false;
-      }
-    }
+    crearHistoricoAdmin({
+      pref: 'historico',
+      calcular: rankingOperadores.calcularCorteAnualVelocidad,
+      docId: 'anual_velocidad',
+      claveTotal: 'totalEventos',
+      kpis: resumenKpisVelocidad,
+      detalleFila: (f) => `${f.totalEventos} eventos · ${f.criticos} críticos (≥100) · Máx ${f.velocidadMax} km/h`,
+      etiquetaPublicado: 'Histórico de velocidad'
+    });
+    crearHistoricoAdmin({
+      pref: 'alertas',
+      calcular: rankingOperadores.calcularCorteAnualAlertas,
+      docId: 'anual_alertas',
+      claveTotal: 'totalAlertas',
+      kpis: resumenKpisAlertas,
+      detalleFila: (f) => `${f.totalAlertas} alertas · ${f.criticas} críticas${f.tiposPrincipales?.length ? ` · ${f.tiposPrincipales.map((t) => `${t.tipo} (${t.cantidad})`).join(', ')}` : ''}`,
+      etiquetaPublicado: 'Histórico de alertas'
+    });
 
     function formatoBytes(bytes) {
       if (bytes < 1024) return `${bytes} B`;
@@ -6097,10 +6172,6 @@
     $('ranking-guardar-borrador').addEventListener('click', guardarBorradorRanking);
     $('ranking-calcular').addEventListener('click', calcularPreviewRanking);
     $('ranking-publicar').addEventListener('click', publicarSemanaRanking);
-    $('historico-calcular').addEventListener('click', calcularHistoricoVelocidad);
-    $('historico-publicar').addEventListener('click', publicarHistoricoVelocidad);
-    $('historico-periodo').addEventListener('change', renderHistoricoPreview);
-    $('historico-mes').addEventListener('change', renderHistoricoPreview);
     $('ranking-preview-body').addEventListener('change', (evento) => {
       const noEmpleado = evento.target?.dataset?.rankingOperador;
       if (!noEmpleado) return;

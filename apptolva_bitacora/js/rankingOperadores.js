@@ -11,6 +11,21 @@ export const PESOS_INICIALES = {
   checklists: 25
 };
 
+/**
+ * Contrato de rubros futuros (Fase 2). Pesos propuestos por gerencia; hoy NO se usan en el puntaje vigente
+ * (PESOS_INICIALES sigue sumando 100). Se conectarán con un importador CSV.
+ */
+export const ESQUEMA_RUBROS_EXTENDIDO = Object.freeze({
+  rendimiento: 25,
+  numViajes: 20,
+  samsara: 15,
+  checklists: 15,
+  variacion: 15,
+  tiempoCiclo: 10
+});
+
+export const RUBROS_EXTERNOS_FUTUROS = Object.freeze(['rendimiento', 'variacion', 'tiempoCiclo', 'numViajes']);
+
 export const ESQUEMAS_OPERATIVOS = {
   full_48h: {
     id: 'full_48h',
@@ -145,7 +160,9 @@ export function empatarOperadorPorNombre(nombreSamsara, catalogoOperadores) {
   return mejorPuntaje >= 0.75 ? mejorId : null;
 }
 
-export function parsearCsvSamsara(csvTexto, catalogoOperadores = {}) {
+export function parsearCsvSamsara(csvTexto, catalogoOperadores = {}, opciones = {}) {
+  const { detalleNoAplicables = false } = opciones || {};
+  const noAplicables = [];
   const lineas = String(csvTexto || '')
     .replace(/^\uFEFF/, '')
     .split(/\r?\n/)
@@ -188,10 +205,12 @@ export function parsearCsvSamsara(csvTexto, catalogoOperadores = {}) {
     const revisionNorm = normalizarTexto(c[iRevision] || '');
     if (revisionNorm === 'NO APLICA') {
       noAplican++;
+      if (detalleNoAplicables) noAplicables.push({ fechaHora: (c[iFecha] || '').trim(), aplica: false });
       continue;
     }
     if (revisionNorm !== 'APLICA') {
       sinRevisar++;
+      if (detalleNoAplicables) noAplicables.push({ fechaHora: (c[iFecha] || '').trim(), aplica: false });
       continue;
     }
 
@@ -216,6 +235,7 @@ export function parsearCsvSamsara(csvTexto, catalogoOperadores = {}) {
     noAplican,
     sinRevisar,
     eventosAplicables,
+    ...(detalleNoAplicables ? { noAplicables } : {}),
     sinEmpatar: [...new Set(sinEmpatar)]
   };
 }
@@ -338,6 +358,17 @@ export function desempatarOperadores(a, b) {
   return String(a.nombre || '').localeCompare(String(b.nombre || ''));
 }
 
+// Solo informativo: los rubros externos no modifican `total` hasta la Fase 2.
+function rubrosExternosOperador(rubrosExternos, noEmpleado) {
+  if (!rubrosExternos || typeof rubrosExternos !== 'object') return {};
+  const valores = {};
+  for (const rubro of RUBROS_EXTERNOS_FUTUROS) {
+    const valor = rubrosExternos[rubro]?.[noEmpleado];
+    if (valor !== undefined && valor !== null) valores[rubro] = valor;
+  }
+  return Object.keys(valores).length ? { rubrosExternos: valores } : {};
+}
+
 export function calcularRankingSemanal({
   catalogoOperadores = {},
   esquemasPorEmpleado = {},
@@ -348,7 +379,8 @@ export function calcularRankingSemanal({
   excluidos = {},
   pesos = PESOS_INICIALES,
   velocidadCargada = true,
-  samsaraCargada = true
+  samsaraCargada = true,
+  rubrosExternos = null
 }) {
   const pesoSamsara = Number(pesos.samsara ?? PESOS_INICIALES.samsara);
   const pesoVelocidad = Number(pesos.velocidad ?? PESOS_INICIALES.velocidad);
@@ -431,6 +463,7 @@ export function calcularRankingSemanal({
         bitacoras: ptsBitacoras,
         checklists: ptsChecklists
       },
+      ...(rubrosExternosOperador(rubrosExternos, noEmpleado)),
       metricas: {
         alertasAplican: conteoAlertas[noEmpleado] || 0,
         excesosVelocidad: conteoVelocidad[noEmpleado] || 0,
@@ -467,6 +500,25 @@ export function calcularRankingSemanal({
     rubrosPendientes,
     full: construirSegmento(evaluados.full),
     sencillo: construirSegmento(evaluados.sencillo)
+  };
+}
+
+/**
+ * Subsegmento de un ranking publicado (full/sencillo) para una categoría real: full_48h | full_24h | sencillo_24h.
+ * Reutiliza `posiciones` ya ordenadas y recalcula posición/top/últimos sin lecturas extra.
+ */
+export function filtrarSegmentoPorEsquema(segmento = {}, esquemaId = 'full_48h') {
+  const lista = (segmento.posiciones || [])
+    .filter((op) => (op.esquemaId || op.esquema || 'full_48h') === esquemaId)
+    .map((op, idx) => ({ ...op, posicion: idx + 1 }));
+  const totalOperadores = lista.length;
+  const topLimit = totalOperadores <= 8 ? 3 : 5;
+  return {
+    totalOperadores,
+    topLimit,
+    top5: lista.slice(0, topLimit),
+    ultimos3: totalOperadores > topLimit ? lista.slice(Math.max(topLimit, totalOperadores - 3)) : [],
+    posiciones: lista
   };
 }
 
@@ -570,12 +622,28 @@ function resumenEventosVelocidad(eventos) {
   return resumen;
 }
 
-export function ordenarOperadoresVelocidad(a, b) {
-  return (a.totalEventos - b.totalEventos)
-    || (a.criticos - b.criticos)
-    || (a.penalizacionAcumulada - b.penalizacionAcumulada)
-    || (a.velocidadMax - b.velocidadMax)
+export const CATEGORIAS_RANKING = Object.freeze(['full_48h', 'full_24h', 'sencillo_24h']);
+
+export function ordenarReincidentesVelocidad(a, b) {
+  return (b.totalEventos - a.totalEventos)
+    || (b.criticos - a.criticos)
+    || (b.penalizacionAcumulada - a.penalizacionAcumulada)
+    || (b.velocidadMax - a.velocidadMax)
     || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es-MX');
+}
+
+function agruparReincidentes(filas, comparador, esReincidente) {
+  const listas = Object.fromEntries(CATEGORIAS_RANKING.map((id) => [id, []]));
+  for (const fila of filas) {
+    if (!esReincidente(fila)) continue;
+    const { categoria, ...resto } = fila;
+    listas[categoria].push(resto);
+  }
+  for (const id of CATEGORIAS_RANKING) {
+    listas[id].sort(comparador);
+    listas[id] = listas[id].map((fila, idx) => ({ ...fila, posicion: idx + 1 }));
+  }
+  return listas;
 }
 
 function rankingVelocidadPorCorte(eventos, catalogoOperadores, esquemasPorEmpleado) {
@@ -583,12 +651,11 @@ function rankingVelocidadPorCorte(eventos, catalogoOperadores, esquemasPorEmplea
   for (const [noEmpleado, info] of Object.entries(catalogoOperadores || {})) {
     const esquemaId = esquemasPorEmpleado?.[noEmpleado] || 'full_48h';
     if (esquemaId === 'excluido') continue;
-    const categoria = (ESQUEMAS_OPERATIVOS[esquemaId] || ESQUEMAS_OPERATIVOS.full_48h).categoria;
     filas.set(String(noEmpleado), {
       noEmpleado: String(noEmpleado),
       nombre: info?.nombre || String(noEmpleado),
       esquemaId,
-      categoria,
+      categoria: esquemaId in ESQUEMAS_OPERATIVOS ? esquemaId : 'full_48h',
       totalEventos: 0,
       criticos: 0,
       fuertes: 0,
@@ -617,16 +684,7 @@ function rankingVelocidadPorCorte(eventos, catalogoOperadores, esquemasPorEmplea
     }
   }
 
-  const listas = { full: [], sencillo: [] };
-  for (const fila of filas.values()) {
-    const { categoria, ...resto } = fila;
-    listas[categoria === 'sencillo' ? 'sencillo' : 'full'].push(resto);
-  }
-  for (const categoria of Object.keys(listas)) {
-    listas[categoria].sort(ordenarOperadoresVelocidad);
-    listas[categoria] = listas[categoria].map((fila, idx) => ({ ...fila, posicion: idx + 1 }));
-  }
-  return listas;
+  return agruparReincidentes(filas.values(), ordenarReincidentesVelocidad, (fila) => fila.totalEventos > 0);
 }
 
 /**
@@ -674,6 +732,134 @@ export function calcularCorteAnualVelocidad({
     sinEmpatar: parseado.sinEmpatar,
     anual: construirCorte('anual', `Año ${anio}`, eventos),
     segundoSemestre: construirCorte('segundoSemestre', `2do Semestre ${anio} (semana ${semanaInicioSegundoSemestre}+)`, eventosSemestre),
+    porMes,
+    mesesDisponibles
+  };
+}
+
+const MESES_TEXTO = {
+  ENE: 1, ENERO: 1, FEB: 2, FEBRERO: 2, MAR: 3, MARZO: 3, ABR: 4, ABRIL: 4, MAY: 5, MAYO: 5, JUN: 6, JUNIO: 6,
+  JUL: 7, JULIO: 7, AGO: 8, AGOSTO: 8, SEP: 9, SEPT: 9, SEPTIEMBRE: 9, SET: 9, OCT: 10, OCTUBRE: 10,
+  NOV: 11, NOVIEMBRE: 11, DIC: 12, DICIEMBRE: 12
+};
+
+/** Devuelve 'YYYY-MM' desde '4 de nov. de 2026 11:33', '11/04/2026 10:00', '11-04-2026' o '2026-11-04'. */
+function mesClaveDeFechaAlerta(texto = '') {
+  const t = String(texto).trim();
+  let m = t.match(/^(\d{1,2})\s+de\s+([A-Za-zÁÉÍÓÚáéíóú.]+)\s+de\s+(\d{4})/i);
+  if (m) {
+    const mes = MESES_TEXTO[normalizarTexto(m[2]).replace(/\./g, '')];
+    return mes ? `${m[3]}-${String(mes).padStart(2, '0')}` : null;
+  }
+  m = t.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (m) return Number(m[1]) >= 2000 && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? `${m[1]}-${m[2].padStart(2, '0')}` : null;
+  m = t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
+  if (m) return Number(m[3]) >= 2000 && Number(m[1]) >= 1 && Number(m[1]) <= 12 ? `${m[3]}-${m[1].padStart(2, '0')}` : null;
+  return null;
+}
+
+export function ordenarReincidentesAlertas(a, b) {
+  return (b.totalAlertas - a.totalAlertas)
+    || (b.criticas - a.criticas)
+    || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es-MX');
+}
+
+function cortesAlertas(eventos, noAplicables, catalogoOperadores, esquemasPorEmpleado) {
+  const filas = new Map();
+  for (const [noEmpleado, info] of Object.entries(catalogoOperadores || {})) {
+    const esquemaId = esquemasPorEmpleado?.[noEmpleado] || 'full_48h';
+    if (esquemaId === 'excluido') continue;
+    filas.set(String(noEmpleado), {
+      noEmpleado: String(noEmpleado),
+      nombre: info?.nombre || String(noEmpleado),
+      esquemaId,
+      categoria: esquemaId in ESQUEMAS_OPERATIVOS ? esquemaId : 'full_48h',
+      totalAlertas: 0,
+      criticas: 0,
+      tipos: {}
+    });
+  }
+
+  const resumen = {
+    totalDisparos: eventos.length + noAplicables.length,
+    aplican: eventos.length,
+    noAplican: noAplicables.length,
+    criticas: 0,
+    eventosIdentificados: 0,
+    eventosSinOperador: 0
+  };
+  for (const ev of eventos) {
+    const critica = ev.descuento >= 10;
+    if (critica) resumen.criticas++;
+    const fila = ev.noEmpleado ? filas.get(String(ev.noEmpleado)) : null;
+    if (!fila) {
+      resumen.eventosSinOperador++;
+      continue;
+    }
+    resumen.eventosIdentificados++;
+    fila.totalAlertas++;
+    if (critica) fila.criticas++;
+    const tipo = ev.tipoAlerta || 'Sin tipo';
+    fila.tipos[tipo] = (fila.tipos[tipo] || 0) + 1;
+  }
+
+  const conTipos = [...filas.values()].map(({ tipos, ...fila }) => ({
+    ...fila,
+    tiposPrincipales: Object.entries(tipos)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'es-MX'))
+      .slice(0, 3)
+      .map(([tipo, cantidad]) => ({ tipo, cantidad }))
+  }));
+  return { resumen, ...agruparReincidentes(conTipos, ordenarReincidentesAlertas, (fila) => fila.totalAlertas > 0) };
+}
+
+/**
+ * Histórico de Alertas Samsara (cámara). Solo cuentan alertas con revisión "Aplica";
+ * cada corte lista únicamente operadores con totalAlertas > 0, de mayor a menor reincidencia.
+ */
+export function calcularCorteAnualAlertas({
+  csvTexto,
+  catalogoOperadores = {},
+  esquemasPorEmpleado = {},
+  anio = 2026,
+  mesInicioSegundoSemestre = 6
+} = {}) {
+  const parseado = parsearCsvSamsara(csvTexto, catalogoOperadores, { detalleNoAplicables: true });
+
+  let descartadosFechaInvalida = 0;
+  const aplicables = [];
+  for (const ev of parseado.eventosAplicables) {
+    const mes = mesClaveDeFechaAlerta(ev.fechaHora);
+    if (!mes || Number(mes.slice(0, 4)) !== Number(anio)) {
+      descartadosFechaInvalida++;
+      continue;
+    }
+    aplicables.push({ ...ev, mes });
+  }
+  const noAplicables = parseado.noAplicables
+    .map((ev) => ({ ...ev, mes: mesClaveDeFechaAlerta(ev.fechaHora) }))
+    .filter((ev) => ev.mes && Number(ev.mes.slice(0, 4)) === Number(anio));
+
+  const construir = (clave, etiqueta, filtro) => ({
+    clave,
+    etiqueta,
+    ...cortesAlertas(aplicables.filter(filtro), noAplicables.filter(filtro), catalogoOperadores, esquemasPorEmpleado)
+  });
+
+  const mesesDisponibles = [...new Set(aplicables.map((ev) => ev.mes))].sort();
+  const porMes = {};
+  for (const clave of mesesDisponibles) {
+    porMes[clave] = construir(clave, etiquetaMesClave(clave), (ev) => ev.mes === clave);
+  }
+  const mesDe = (ev) => Number(ev.mes.slice(5, 7));
+
+  return {
+    anio: Number(anio),
+    mesInicioSegundoSemestre: Number(mesInicioSegundoSemestre),
+    descartadosFechaInvalida,
+    sinEmpatar: parseado.sinEmpatar,
+    anual: construir('anual', `Año ${anio}`, () => true),
+    segundoSemestre: construir('segundoSemestre', `2do Semestre ${anio}`, (ev) => mesDe(ev) >= mesInicioSegundoSemestre),
     porMes,
     mesesDisponibles
   };

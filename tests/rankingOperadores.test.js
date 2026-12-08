@@ -7,7 +7,10 @@ import {
   calcularRankingSemanal,
   empatarOperadorPorNombre,
   filtrarSegmentoPorEvento,
-  calcularCorteAnualVelocidad
+  calcularCorteAnualVelocidad,
+  calcularCorteAnualAlertas,
+  ESQUEMA_RUBROS_EXTENDIDO,
+  PESOS_INICIALES
 } from '../apptolva_bitacora/js/rankingOperadores.js';
 
 const CATALOGO_PRUEBA = {
@@ -366,43 +369,121 @@ test('desempata por seguridad vial, volumen documental, menor incidencia y nombr
     ['400002', '400001', '400005', '400004', '400003']
   );
 });
-test('calcularCorteAnualVelocidad separa cortes, ordena y descarta filas inválidas', () => {
-  const catalogo = { A1: { nombre: 'ALFA UNO' }, B2: { nombre: 'BETA DOS' }, C3: { nombre: 'CHARLIE TRES' } };
+const CATALOGO_HISTORICO = {
+  A1: { nombre: 'ALFA UNO' },
+  B2: { nombre: 'BETA DOS' },
+  C3: { nombre: 'CHARLIE TRES' },
+  D4: { nombre: 'DELTA CUATRO' },
+  E5: { nombre: 'ECO CINCO' }
+};
+const ESQUEMAS_HISTORICO = { C3: 'sencillo_24h', D4: 'full_24h', E5: 'excluido' };
+
+test('calcularCorteAnualVelocidad solo lista reincidentes, de mayor a menor, en 3 categorías', () => {
   const csv = [
     'Fecha del evento,Semana,Nombre Operador,Velocidad',
     '03/10/2026,10,ALFA UNO,90',
     '11/03/2026,45,BETA DOS,101',
     '11/04/2026,45,BETA DOS,96',
     '11/05/2026,46,ALFA UNO,89',
+    '11/06/2026,46,ALFA UNO,89',
+    '11/06/2026,46,CHARLIE TRES,98',
+    '11/07/2026,46,DELTA CUATRO,100',
     '11/06/2026,46,SIN CONDUCTOR,99',
     '12/30/1899,0,BETA DOS,120'
   ].join('\n');
-  const r = calcularCorteAnualVelocidad({ csvTexto: csv, catalogoOperadores: catalogo, esquemasPorEmpleado: { C3: 'sencillo_24h' } });
+  const r = calcularCorteAnualVelocidad({ csvTexto: csv, catalogoOperadores: CATALOGO_HISTORICO, esquemasPorEmpleado: ESQUEMAS_HISTORICO });
 
   assert.equal(r.descartadosFechaInvalida, 1);
-  assert.equal(r.anual.resumen.totalEventos, 5);
+  assert.equal(r.anual.resumen.totalEventos, 8);
   assert.equal(r.anual.resumen.eventosSinOperador, 1);
-  assert.equal(r.anual.resumen.eventosIdentificados, 4);
-  assert.equal(r.anual.resumen.criticos, 1);
-  assert.equal(r.segundoSemestre.resumen.totalEventos, 4);
-  assert.equal(r.segundoSemestre.resumen.semanaMin, 45);
+  assert.equal(r.anual.resumen.criticos, 2);
+  assert.equal(r.segundoSemestre.resumen.totalEventos, 7);
   assert.deepEqual(r.mesesDisponibles, ['2026-03', '2026-11']);
-  assert.equal(r.porMes['2026-11'].resumen.totalEventos, 4);
-  assert.equal(r.porMes['2026-03'].full.find((o) => o.noEmpleado === 'A1').totalEventos, 1);
 
-  assert.deepEqual(r.anual.full.map((o) => o.noEmpleado), ['A1', 'B2']);
-  assert.equal(r.anual.full[1].penalizacionAcumulada, 17);
-  assert.equal(r.anual.sencillo[0].noEmpleado, 'C3');
-  assert.equal(r.anual.sencillo[0].totalEventos, 0);
-  assert.deepEqual(r.segundoSemestre.full.map((o) => o.noEmpleado), ['A1', 'B2']);
-  assert.equal(r.porMes['2026-11'].sencillo.length, 1);
+  assert.deepEqual(r.anual.full_48h.map((o) => o.noEmpleado), ['A1', 'B2']);
+  assert.deepEqual(r.anual.full_24h.map((o) => o.noEmpleado), ['D4']);
+  assert.deepEqual(r.anual.sencillo_24h.map((o) => o.noEmpleado), ['C3']);
+  assert.equal(r.anual.full, undefined);
+  assert.deepEqual(r.porMes['2026-03'].full_48h.map((o) => o.noEmpleado), ['A1']);
+  assert.deepEqual(r.porMes['2026-11'].full_48h.map((o) => o.noEmpleado), ['B2', 'A1']);
+  assert.equal(r.porMes['2026-11'].full_48h[1].totalEventos, 2);
+  assert.equal(r.porMes['2026-11'].full_48h[0].penalizacionAcumulada, 17);
+  for (const corte of [r.anual, r.segundoSemestre, ...Object.values(r.porMes)]) {
+    for (const id of ['full_48h', 'full_24h', 'sencillo_24h']) {
+      assert.ok(corte[id].every((o) => o.totalEventos > 0));
+    }
+  }
 });
 
-test('calcularCorteAnualVelocidad deja a quien no tiene eventos arriba y excluye esquema excluido', () => {
-  const catalogo = { A1: { nombre: 'ALFA UNO' }, B2: { nombre: 'BETA DOS' }, C3: { nombre: 'CHARLIE TRES' } };
-  const csv = 'Fecha del evento,Semana,Nombre Operador,Velocidad\n05/05/2026,19,ALFA UNO,100\n';
-  const r = calcularCorteAnualVelocidad({ csvTexto: csv, catalogoOperadores: catalogo, esquemasPorEmpleado: { C3: 'excluido' } });
-  assert.deepEqual(r.anual.full.map((o) => o.noEmpleado), ['B2', 'A1']);
-  assert.equal(r.segundoSemestre.full[1].totalEventos, 0);
-  assert.equal(r.segundoSemestre.resumen.totalEventos, 0);
+test('calcularCorteAnualVelocidad desempata por críticos, penalización y velocidad máxima', () => {
+  const csv = [
+    'Fecha del evento,Semana,Nombre Operador,Velocidad',
+    '05/05/2026,19,ALFA UNO,95',
+    '05/06/2026,19,ALFA UNO,95',
+    '05/05/2026,19,BETA DOS,100',
+    '05/06/2026,19,BETA DOS,60'
+  ].join('\n');
+  const r = calcularCorteAnualVelocidad({ csvTexto: csv, catalogoOperadores: CATALOGO_HISTORICO, esquemasPorEmpleado: ESQUEMAS_HISTORICO });
+  assert.deepEqual(r.anual.full_48h.map((o) => o.noEmpleado), ['B2', 'A1']);
+  assert.equal(r.segundoSemestre.full_48h.length, 0);
+});
+
+test('calcularCorteAnualAlertas filtra Aplica, usa formato real de Samsara y separa cortes', () => {
+  const csv = [
+    'Total de eventos,42,,,,,',
+    'Unidad,Fecha y hora,Operador,Tipo de alerta,Comentarios,Evidencia fotográfica,Revisión',
+    '03 DE MARZO 2026,,,,,,',
+    'T1,3 de mar. de 2026 04:37,ALFA UNO,CONDUCCIÓN DISTRAÍDA,OK,,Aplica',
+    'T1,4 de mar. de 2026 05:00,ALFA UNO,CONDUCCIÓN DISTRAÍDA,OK,,No Aplica',
+    '02 DE NOVIEMBRE 2026,,,,,,',
+    'T2,2 de nov. de 2026 04:37,BETA DOS,USO DE MÓVIL,OK,,Aplica',
+    'T2,11/03/2026 11:33,BETA DOS,CONDUCCIÓN DISTRAÍDA,OK,,Aplica',
+    'T3,2026-11-05 08:00,ALFA UNO,USO DE MÓVIL,OK,,Aplica',
+    'T3,6 de nov. de 2026 08:00,CHARLIE TRES,POSIBLE FATIGA,OK,,No Aplica',
+    'T4,7 de nov. de 2026 08:00,DELTA CUATRO,POSIBLE FATIGA,OK,,',
+    'T5,8 de nov. de 2026 08:00,PERSONA DESCONOCIDA,USO DE MÓVIL,OK,,Aplica',
+    'T5,1 de ene. de 2025 08:00,ALFA UNO,USO DE MÓVIL,OK,,Aplica'
+  ].join('\n');
+  const r = calcularCorteAnualAlertas({ csvTexto: csv, catalogoOperadores: CATALOGO_HISTORICO, esquemasPorEmpleado: ESQUEMAS_HISTORICO });
+
+  assert.equal(r.descartadosFechaInvalida, 1);
+  assert.deepEqual(r.mesesDisponibles, ['2026-03', '2026-11']);
+  assert.equal(r.anual.resumen.aplican, 5);
+  assert.equal(r.anual.resumen.noAplican, 3);
+  assert.equal(r.anual.resumen.totalDisparos, 8);
+  assert.equal(r.anual.resumen.criticas, 3);
+  assert.equal(r.anual.resumen.eventosSinOperador, 1);
+  assert.deepEqual(r.anual.full_48h.map((o) => [o.noEmpleado, o.totalAlertas, o.criticas]), [['A1', 2, 1], ['B2', 2, 1]]);
+  assert.equal(r.anual.full_48h[0].tiposPrincipales.length, 2);
+  assert.deepEqual(r.anual.full_24h, []);
+  assert.deepEqual(r.anual.sencillo_24h, []);
+  assert.deepEqual(r.segundoSemestre.full_48h.map((o) => [o.noEmpleado, o.totalAlertas]), [['B2', 2], ['A1', 1]]);
+  assert.deepEqual(r.porMes['2026-03'].full_48h.map((o) => o.noEmpleado), ['A1']);
+  assert.equal(r.porMes['2026-03'].resumen.noAplican, 1);
+  assert.equal(r.porMes['2026-11'].resumen.aplican, 4);
+});
+
+test('calcularRankingSemanal conserva el puntaje vigente sin rubrosExternos y no lo altera con ellos', () => {
+  assert.equal(ESQUEMA_RUBROS_EXTENDIDO.rendimiento + ESQUEMA_RUBROS_EXTENDIDO.numViajes + ESQUEMA_RUBROS_EXTENDIDO.samsara
+    + ESQUEMA_RUBROS_EXTENDIDO.checklists + ESQUEMA_RUBROS_EXTENDIDO.variacion + ESQUEMA_RUBROS_EXTENDIDO.tiempoCiclo, 100);
+  assert.equal(Object.values(PESOS_INICIALES).reduce((a, b) => a + b, 0), 100);
+
+  const base = {
+    catalogoOperadores: CATALOGO_PRUEBA,
+    eventosAplicables: [{ noEmpleado: '228196', descuento: 10 }],
+    eventosVelocidad: [{ noEmpleado: '228196', descuento: 4, cantidad: 1 }],
+    checklistsPorEmpleado: { '228196': 4 },
+    bitacorasPorEmpleado: { '228196': 2 }
+  };
+  const sin = calcularRankingSemanal(base);
+  const conNulo = calcularRankingSemanal({ ...base, rubrosExternos: null });
+  const conVacio = calcularRankingSemanal({ ...base, rubrosExternos: {} });
+  assert.deepEqual(conNulo, sin);
+  assert.deepEqual(conVacio, sin);
+
+  const con = calcularRankingSemanal({ ...base, rubrosExternos: { rendimiento: { '228196': 80 } } });
+  const op = (r) => r.full.posiciones.find((p) => p.noEmpleado === '228196');
+  assert.equal(op(con).total, op(sin).total);
+  assert.deepEqual(op(con).rubrosExternos, { rendimiento: 80 });
+  assert.equal(op(sin).rubrosExternos, undefined);
 });
