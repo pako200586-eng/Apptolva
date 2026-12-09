@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v162"; // Incremento de versión para forzar actualización
+const CACHE_VERSION = "v163"; // Incremento de versión para forzar actualización
 const CACHE_NAME = `apptolva-cache-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `apptolva-runtime-${CACHE_VERSION}`;
 
@@ -22,6 +22,7 @@ const OFFLINE_URLS = [
   "./screenshot-desktop.png",
   "./css/fontawesome.min.css",
   "./js/tailwindcss.js",
+  "./js/themeToggle.js",
   "./js/jspdf.min.js",
   "./js/checklistPdf.js",
   "./js/firebase-sdk.js",

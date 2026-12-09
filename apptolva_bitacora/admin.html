@@ -6,8 +6,24 @@
   <script src="./js/firebase-config.js"></script>
   <script src="./js/firebase-config-runtime.js"></script>
   <meta name="theme-color" content="#7c2d12">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('apptolva_theme');
+        var dark = saved === 'dark' || (saved !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        var root = document.documentElement;
+        root.classList.toggle('dark', dark);
+        root.dataset.theme = dark ? 'dark' : 'light';
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        if (meta) meta.setAttribute('content', dark ? 'dark' : 'light');
+      } catch (e) {}
+    })();
+  </script>
   <title>Panel Administrativo | AppTolva</title>
   <script src="./js/tailwindcss.js"></script>
+  <script>tailwind.config = { darkMode: 'selector' };</script>
+  <script src="./js/themeToggle.js"></script>
   <script src="./js/jspdf.min.js"></script>
   <script src="./js/catalogoOperadores.js"></script>
   <script src="./js/catalogoBachoco.js"></script>
@@ -16,7 +32,12 @@
   <script src="./js/generarPDF_OT.js"></script>
   <link rel="stylesheet" href="./css/fontawesome.min.css">
   <style>
-    :root { color-scheme: light; }
+    :root { color-scheme: light dark; }
+    :root.dark,
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
+    :root[data-theme="light"],
+    :root:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
+
     body { background: #f4f1ec; color: #1f2933; font-family: ui-sans-serif, system-ui, sans-serif; }
     input, textarea, select {
       background-color: #fff;
@@ -24,11 +45,177 @@
       caret-color: #7c2d12;
     }
     input::placeholder, textarea::placeholder { color: #9ca3af; opacity: 1; }
-    input[type="date"], input[type="datetime-local"] { color-scheme: light; }
+    input[type="date"], input[type="datetime-local"] { color-scheme: inherit; }
     .panel-card { background: rgba(255,255,255,.92); border: 1px solid rgba(124,45,18,.14); box-shadow: 0 12px 34px rgba(68, 36, 18, .08); }
     .status-dot { width: 9px; height: 9px; border-radius: 999px; display: inline-block; }
     .toast { transform: translateY(-12px); opacity: 0; pointer-events: none; transition: .25s ease; }
     .toast.show { transform: translateY(0); opacity: 1; }
+
+    /* MODO OSCURO */
+    html.dark body { background: #0f172a; color: #e2e8f0; }
+    html.dark .panel-card {
+      background: #1e293b;
+      border-color: #334155;
+      box-shadow: 0 12px 34px rgba(2, 6, 23, .45);
+    }
+    html.dark input,
+    html.dark textarea,
+    html.dark select {
+      background-color: #0f172a;
+      color: #f8fafc;
+      border-color: #475569;
+      caret-color: #fb923c;
+    }
+    html.dark input::placeholder,
+    html.dark textarea::placeholder { color: #94a3b8; }
+    html.dark input[type="file"]::file-selector-button {
+      background-color: #334155;
+      color: #f1f5f9;
+      border: 1px solid #475569;
+      border-radius: 0.375rem;
+      padding: 0.25rem 0.65rem;
+      margin-right: 0.5rem;
+    }
+    html.dark #refreshBtn {
+      background-color: #1e293b;
+      color: #fed7aa;
+      border: 1px solid rgba(254, 215, 170, 0.45);
+    }
+    html.dark #refreshBtn:hover { background-color: #334155; }
+
+    /* Menú desplegable Herramientas */
+    html.dark #menu-herramientas {
+      background-color: #1e293b;
+      border-color: #475569;
+      color: #f1f5f9;
+    }
+    html.dark #menu-herramientas hr { border-color: #334155; }
+    html.dark #menu-herramientas p { color: #94a3b8; }
+    html.dark #menu-herramientas [role="menuitem"] { color: #e2e8f0; }
+    html.dark #menu-herramientas #exportCsv { color: #86efac; }
+    html.dark #menu-herramientas #exportPdf { color: #fdba74; }
+    html.dark #menu-herramientas #btn-vista-catalogo i { color: #fb923c; }
+    html.dark #menu-herramientas [role="menuitem"]:hover,
+    html.dark #menu-herramientas [role="menuitem"]:focus-visible {
+      background-color: #334155;
+      color: #ffffff;
+    }
+    html.dark #menu-herramientas [role="menuitem"].bg-orange-100 {
+      background-color: rgba(234, 88, 12, 0.22);
+      color: #fed7aa;
+    }
+
+    /* Pestañas, tarjetas, tablas y modales */
+    html.dark main .bg-white,
+    html.dark [role="dialog"] .bg-white { background-color: #1e293b; }
+    html.dark .panel-card .bg-white,
+    html.dark [role="dialog"] .panel-card .bg-white,
+    html.dark #bannerDeudaTecnica .bg-white { background-color: #0f172a; }
+    html.dark main .bg-slate-50,
+    html.dark [role="dialog"] .bg-slate-50 { background-color: #0f172a; }
+    html.dark main .bg-orange-50,
+    html.dark [role="dialog"] .bg-orange-50 { background-color: #291a12; }
+    html.dark main .bg-amber-50,
+    html.dark main .bg-amber-50\/95,
+    html.dark [role="dialog"] .bg-amber-50 { background-color: #29200d; }
+    html.dark main .bg-amber-100,
+    html.dark [role="dialog"] .bg-amber-100 { background-color: #451a03; }
+    html.dark main .bg-red-50,
+    html.dark [role="dialog"] .bg-red-50 { background-color: #2c1215; }
+    html.dark main .bg-red-100,
+    html.dark [role="dialog"] .bg-red-100 { background-color: #450a0a; }
+    html.dark main .bg-sky-50 { background-color: #0c233c; }
+    html.dark main .bg-green-50,
+    html.dark main .bg-green-100 { background-color: #0f291e; }
+
+    html.dark main .hover\:bg-orange-50:hover,
+    html.dark main .hover\:bg-orange-50\/70:hover,
+    html.dark main .hover\:bg-orange-100:hover,
+    html.dark main .hover\:bg-slate-50:hover,
+    html.dark [role="dialog"] .hover\:bg-slate-50:hover,
+    html.dark main .hover\:bg-slate-100:hover,
+    html.dark [role="dialog"] .hover\:bg-slate-100:hover,
+    html.dark main .hover\:bg-red-50:hover,
+    html.dark main .hover\:bg-sky-50:hover,
+    html.dark main .hover\:bg-green-50:hover,
+    html.dark [role="dialog"] .hover\:bg-white:hover { background-color: #334155; }
+
+    html.dark main .text-slate-800,
+    html.dark main .text-slate-700,
+    html.dark [role="dialog"] .text-slate-800,
+    html.dark [role="dialog"] .text-slate-700 { color: #f1f5f9; }
+    html.dark main .text-slate-600,
+    html.dark [role="dialog"] .text-slate-600 { color: #cbd5e1; }
+    html.dark main .text-slate-500,
+    html.dark main .text-slate-400,
+    html.dark [role="dialog"] .text-slate-500 { color: #94a3b8; }
+    html.dark main .text-\[\#7c2d12\],
+    html.dark [role="dialog"] .text-\[\#7c2d12\] { color: #fdba74; }
+    html.dark main .text-\[\#294936\],
+    html.dark [role="dialog"] .text-\[\#294936\] { color: #6ee7b7; }
+    html.dark main .text-red-700,
+    html.dark main .text-red-800,
+    html.dark main .text-red-600,
+    html.dark [role="dialog"] .text-red-700 { color: #fca5a5; }
+    html.dark main .text-green-700,
+    html.dark main .text-green-600\/80 { color: #86efac; }
+    html.dark main .text-amber-800,
+    html.dark main .text-amber-900,
+    html.dark main .text-amber-950,
+    html.dark main .text-amber-900\/90,
+    html.dark [role="dialog"] .text-amber-900 { color: #fde68a; }
+    html.dark main .text-sky-800,
+    html.dark main .text-sky-900,
+    html.dark main .text-blue-700 { color: #93c5fd; }
+    html.dark main .text-red-400 { color: #fca5a5; }
+
+    html.dark main .bg-\[\#7c2d12\].text-white,
+    html.dark main .bg-\[\#294936\].text-white,
+    html.dark main .bg-red-600.text-white,
+    html.dark main .bg-red-700.text-white,
+    html.dark main .bg-emerald-700.text-white,
+    html.dark [role="dialog"] .bg-\[\#7c2d12\].text-white,
+    html.dark [role="dialog"] .bg-\[\#294936\].text-white,
+    html.dark [role="dialog"] .bg-red-600.text-white { color: #ffffff; }
+    html.dark #barra-pestanas-mantenimiento button.bg-\[\#7c2d12\] { background-color: #9a3412; color: #ffffff; border-color: #c2410c; }
+    html.dark #barra-pestanas-mantenimiento button.bg-white { background-color: #1e293b; border-color: #9a3412; }
+    html.dark #barra-pestanas-mantenimiento #btn-vista-emergencias.bg-white { border-color: #ef4444; }
+    html.dark .tab-sub.border-\[\#7c2d12\] { border-color: #fb923c; color: #fdba74; }
+
+    html.dark main .border-slate-200,
+    html.dark main .border-slate-300,
+    html.dark main .border-slate-400,
+    html.dark main .border-slate-500,
+    html.dark [role="dialog"] .border-slate-200,
+    html.dark [role="dialog"] .border-slate-300 { border-color: #475569; }
+    html.dark main .border-orange-100,
+    html.dark main .border-orange-200,
+    html.dark [role="dialog"] .border-orange-100,
+    html.dark [role="dialog"] .border-orange-200 { border-color: #334155; }
+    html.dark main .border-\[\#7c2d12\],
+    html.dark main .border-\[\#7c2d12\]\/40 { border-color: #ea580c; }
+    html.dark main .border-\[\#294936\] { border-color: #34d399; }
+    html.dark main .border-amber-200,
+    html.dark main .border-amber-300,
+    html.dark main .border-amber-400,
+    html.dark [role="dialog"] .border-amber-200 { border-color: #b45309; }
+    html.dark main .border-red-100,
+    html.dark main .border-red-200 { border-color: #991b1b; }
+    html.dark main .border-green-200 { border-color: #166534; }
+    html.dark main .border-sky-100,
+    html.dark main .border-sky-200,
+    html.dark main .border-sky-700 { border-color: #0369a1; }
+    html.dark main .divide-orange-100 > * + *,
+    html.dark main .divide-orange-50 > * + *,
+    html.dark main .divide-slate-200 > * + *,
+    html.dark main .divide-slate-100 > * + *,
+    html.dark main .divide-red-100 > * + *,
+    html.dark main .divide-red-50 > * + * { border-color: #334155; }
+
+    html.dark #vista-dashboard svg text[fill="#1f2933"],
+    html.dark #vista-dashboard svg text[fill="#334155"] { fill: #e2e8f0; }
+    html.dark #vista-dashboard svg text[fill="#64748b"] { fill: #94a3b8; }
+    html.dark #vista-dashboard svg line[stroke="#e2e8f0"] { stroke: #334155; }
   </style>
 </head>
 <body>
@@ -46,6 +233,16 @@
       <div class="flex flex-wrap items-center gap-2">
         <button id="refreshBtn" class="rounded-md bg-white px-4 py-2 text-sm font-black text-[#7c2d12] shadow-sm hover:bg-orange-50">
           <i class="fas fa-sync-alt mr-2"></i>Actualizar
+        </button>
+        <button type="button" id="theme-toggle-admin" data-theme-toggle aria-pressed="false" aria-label="Cambiar a tema oscuro" title="Cambiar a tema oscuro" class="inline-flex min-h-[38px] items-center justify-center rounded-md border border-orange-200 bg-[#5f220e]/60 px-3 py-2 text-sm font-bold text-white transition hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+          <span class="theme-option-dark flex items-center justify-center">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <span class="sr-only">Cambiar a tema oscuro</span>
+          </span>
+          <span class="theme-option-light hidden flex items-center justify-center">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            <span class="sr-only">Cambiar a tema claro</span>
+          </span>
         </button>
         <div id="herramientas-menu-wrap" class="relative hidden">
           <button id="btn-herramientas" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-herramientas"

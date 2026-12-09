@@ -6,6 +6,20 @@
     <script src="./js/firebase-config.js"></script>
     <script src="./js/firebase-config-runtime.js"></script>
     <meta name="theme-color" content="#ea580c">
+    <meta name="color-scheme" content="light dark">
+    <script>
+        (function () {
+            try {
+                var saved = localStorage.getItem('apptolva_theme');
+                var dark = saved === 'dark' || (saved !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+                var root = document.documentElement;
+                root.classList.toggle('dark', dark);
+                root.dataset.theme = dark ? 'dark' : 'light';
+                var meta = document.querySelector('meta[name="color-scheme"]');
+                if (meta) meta.setAttribute('content', dark ? 'dark' : 'light');
+            } catch (e) {}
+        })();
+    </script>
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="application-name" content="AppTolva">
     <title>Soporte Operadores | AppTolva</title>
@@ -25,13 +39,20 @@
     </script>
     
     <script src="./js/tailwindcss.js"></script>
+    <script>tailwind.config = { darkMode: 'selector' };</script>
+    <script src="./js/themeToggle.js"></script>
     <script src="./js/confetti.min.js"></script>
     <script src="./js/jspdf.min.js"></script>
     <script src="./js/checklistPdf.js"></script>
     <link rel="stylesheet" href="./css/fontawesome.min.css">
     
     <style>
-        :root { color-scheme: light; }
+        :root { color-scheme: light dark; }
+        :root.dark,
+        :root:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
+        :root[data-theme="light"],
+        :root:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
+
         body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background-color: #f8fafc; padding-bottom: 40px; }
         input, textarea, select {
             background-color: #fff;
@@ -40,7 +61,7 @@
         }
         input::placeholder, textarea::placeholder { color: #9ca3af; opacity: 1; }
         input:read-only { background-color: #f3f4f6; color: #4b5563; }
-        input[type="date"], input[type="datetime-local"] { color-scheme: light; }
+        input[type="date"], input[type="datetime-local"] { color-scheme: inherit; }
         .section-content { display: none; }
         .section-content.active { display: block; animation: fadeIn 0.3s ease-out; }
         @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
@@ -50,7 +71,126 @@
         .check-btn.active-bad { background-color: #dc2626; color: white; border-color: #dc2626; }
         
         /* LOGIN */
-        #login-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #ea580c; z-index: 9999; display: flex; justify-content: center; align-items: center; flex-direction: column; }
+        #login-overlay {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(160deg, #f8fafc 0%, #eef2f6 100%);
+            z-index: 9999;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            padding: 1rem;
+        }
+        .login-card {
+            background-color: #ffffff;
+            border: 1px solid #e2e8f0;
+            box-shadow: 0 20px 45px -15px rgba(15, 23, 42, 0.14);
+        }
+
+        /* MODO OSCURO */
+        html.dark body { background-color: #0f172a; color: #e2e8f0; }
+        html.dark #login-overlay { background: #0f172a; }
+        html.dark .login-card {
+            background-color: #1e293b;
+            border-color: #334155;
+            color: #f1f5f9;
+            box-shadow: 0 24px 50px -12px rgba(2, 6, 23, 0.65);
+        }
+        html.dark .login-card h2 { color: #f8fafc; }
+        html.dark .login-card label { color: #e2e8f0; }
+        html.dark .login-card .login-subtitle,
+        html.dark .login-card .login-legal { color: #94a3b8; }
+        html.dark .login-card .login-divider { border-color: #334155; }
+        html.dark .login-card .login-icon-wrap { background-color: rgba(234, 88, 12, 0.2); color: #fb923c; }
+        html.dark #errorMsg { color: #fca5a5; }
+        html.dark header { background-color: #c2410c; }
+        html.dark input, html.dark textarea, html.dark select {
+            background-color: #0f172a;
+            color: #f8fafc;
+            border-color: #475569;
+            caret-color: #fb923c;
+        }
+        html.dark input::placeholder, html.dark textarea::placeholder { color: #94a3b8; }
+        html.dark input:read-only { background-color: #1e293b; color: #cbd5e1; border-color: #475569; }
+        html.dark #revOperador:read-only { background-color: #14532d !important; color: #dcfce7 !important; border-color: #22c55e !important; }
+        html.dark #view-menu h2, html.dark #view-menu h3 { color: #f8fafc; }
+        html.dark #view-menu #estado-sesion,
+        html.dark #view-menu #historial-estado,
+        html.dark #view-menu #respaldos-estado,
+        html.dark #view-menu > div:first-child > p { color: #cbd5e1; }
+        html.dark #draft-notice { background-color: #1e3a5f; border-color: #3b82f6; color: #dbeafe; }
+        html.dark .menu-btn {
+            background-color: #1e293b;
+            color: #f1f5f9;
+            border-top: 1px solid #334155;
+            border-left: 1px solid #334155;
+            border-right: 1px solid #334155;
+        }
+        html.dark .menu-btn span { color: #f1f5f9; }
+        html.dark .menu-btn span.text-gray-400 { color: #94a3b8; }
+        html.dark .menu-btn span.bg-orange-100 { background-color: rgba(234, 88, 12, 0.22); color: #fdba74; }
+        html.dark .menu-btn.bg-gray-100 { background-color: #1e293b; color: #cbd5e1; border-color: #334155; }
+        html.dark .menu-btn.bg-gray-100:hover { background-color: #334155; }
+        html.dark #historial-propio,
+        html.dark #respaldos-reportes { background-color: #1e293b; border: 1px solid #334155; color: #f1f5f9; }
+        html.dark #historial-lista a { background-color: #0f172a; border-color: #334155; color: #93c5fd; }
+        html.dark #pdf-content { background-color: #1e293b; border-color: #334155; color: #f1f5f9; }
+        html.dark #pdf-content > h2 { color: #f8fafc; border-color: #334155; }
+        html.dark #view-rev .bg-slate-50 { background-color: #0f172a; border-color: #334155; color: #e2e8f0; }
+        html.dark #view-rev .bg-slate-200 { background-color: #0f172a; border: 1px solid #334155; }
+        html.dark #view-rev .bg-white { background-color: #1e293b; border-color: #334155; color: #f1f5f9; }
+        html.dark #view-rev .bg-orange-50 { background-color: #2a1810; border-color: #9a3412; color: #fed7aa; }
+        html.dark #view-rev .bg-blue-50 { background-color: #172554; border-color: #1d4ed8; color: #dbeafe; }
+        html.dark #view-rev .bg-gray-100 { background-color: #1e293b; border-color: #334155; color: #cbd5e1; }
+        html.dark #view-rev .bg-gray-200 { background-color: #334155; color: #e2e8f0; }
+        html.dark #view-rev .text-gray-800,
+        html.dark #view-rev .text-slate-800,
+        html.dark #view-rev .text-slate-700 { color: #f1f5f9; }
+        html.dark #view-rev .text-gray-600,
+        html.dark #view-rev .text-gray-500,
+        html.dark #view-rev .text-slate-500 { color: #cbd5e1; }
+        html.dark #view-rev .text-gray-400 { color: #94a3b8; }
+        html.dark #view-rev .text-orange-700 { color: #fdba74; }
+        html.dark #view-rev .text-orange-800 { color: #fed7aa; }
+        html.dark #view-rev .border-t { border-color: #334155; }
+        html.dark #rt-tracto.bg-white,
+        html.dark #rt-tolva1.bg-white,
+        html.dark #rt-dolly.bg-white,
+        html.dark #rt-tolva2.bg-white { background-color: #334155; color: #fdba74; }
+        html.dark .check-btn:not(.active-good):not(.active-bad) {
+            background-color: #0f172a;
+            color: #e2e8f0;
+            border-color: #475569;
+        }
+        html.dark #previewSigOpContainer,
+        html.dark #previewSigOp2Container,
+        html.dark #previewSigSupContainer,
+        html.dark .signature-pad-surface {
+            background-color: #ffffff !important;
+            border-color: #475569 !important;
+        }
+        html.dark #signatureModal > div { background-color: #1e293b; border: 1px solid #334155; color: #f1f5f9; }
+        html.dark #signatureModal .bg-gray-50,
+        html.dark #signatureModal .bg-gray-100,
+        html.dark #signatureModal .bg-white:not(.signature-pad-surface) {
+            background-color: #0f172a;
+            border-color: #334155;
+            color: #e2e8f0;
+        }
+        html.dark #signatureModal h3 { color: #f8fafc; }
+        html.dark #signatureModal p { color: #94a3b8; }
+        html.dark #view-ia > div { background-color: #1e293b; border-color: #334155; }
+        html.dark #view-ia .bg-gray-100,
+        html.dark #view-ia .bg-white { background-color: #1e293b; border-color: #334155; color: #e2e8f0; }
+        html.dark #view-ia .text-gray-700 { color: #f1f5f9; }
+        html.dark #chatBox { background-color: #0f172a; color: #e2e8f0; }
+        html.dark #aiInput,
+        html.dark #btnVoice,
+        html.dark #btnSpeechPause { background-color: #0f172a; color: #f8fafc; border-color: #475569; }
+        html.dark #estado-catalogo-operadores { background-color: #451a03; color: #fde68a; }
 
         /* MENU PRINCIPAL BOTONES */
         .menu-btn { transition: transform 0.1s; }
@@ -72,12 +212,23 @@
     <div id="save-indicator"><i class="fas fa-save mr-1"></i> Guardado</div>
 
     <div id="login-overlay">
-        <div class="bg-white p-8 rounded-xl shadow-2xl w-80 text-center">
-            <div class="bg-orange-100 text-orange-600 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
+        <button type="button" id="theme-toggle-login" data-theme-toggle aria-pressed="false" aria-label="Cambiar a tema oscuro" title="Cambiar a tema oscuro" class="absolute right-4 top-4 inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-300 bg-white/95 text-slate-700 shadow-sm transition hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] dark:border-slate-600 dark:bg-slate-800 dark:text-amber-300 dark:hover:bg-slate-700">
+            <span class="theme-option-dark flex items-center justify-center">
+                <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                <span class="sr-only">Cambiar a tema oscuro</span>
+            </span>
+            <span class="theme-option-light hidden flex items-center justify-center">
+                <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+                <span class="sr-only">Cambiar a tema claro</span>
+            </span>
+        </button>
+        <div class="login-card relative overflow-hidden p-8 pt-9 rounded-2xl w-80 max-w-full text-center">
+            <div aria-hidden="true" class="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-[#ea580c] via-orange-500 to-amber-500"></div>
+            <div class="login-icon-wrap bg-orange-100 text-orange-600 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
                 <i class="fas fa-graduation-cap text-3xl"></i>
             </div>
             <h2 class="text-xl font-black text-slate-800 mb-1">APPTOLVA 🚛 PA CHAPO</h2>
-            <p class="text-[10px] text-gray-500 mb-4 font-bold uppercase tracking-widest">FLOTA PROPIA</p>
+            <p class="login-subtitle text-[10px] text-gray-500 mb-4 font-bold uppercase tracking-widest">FLOTA PROPIA</p>
             
             <form id="form-login" class="text-left">
                 <label for="login-email" class="block text-sm font-bold">Número de empleado o correo</label>
@@ -90,17 +241,17 @@
                     </button>
                 </div>
                 <p id="errorMsg" role="alert" class="hidden text-xs font-bold text-red-600 mb-3"></p>
-                <button id="login-submit" type="submit" class="w-full bg-orange-600 text-white font-bold py-3 rounded-lg hover:bg-orange-700 transition uppercase">Entrar</button>
+                <button id="login-submit" type="submit" class="w-full bg-[#ea580c] text-white font-bold py-3 rounded-lg hover:bg-[#c2410c] transition uppercase shadow-sm">Entrar</button>
             </form>
-            <div id="legacy-login" class="hidden mt-4 border-t pt-4 text-left">
+            <div id="legacy-login" class="hidden mt-4 border-t login-divider pt-4 text-left">
                 <p class="text-xs mb-2">Hay datos de una sesión anterior. Termina y sincroniza ese trabajo antes de cambiar de cuenta.</p>
                 <label for="legacy-pin" class="block text-xs font-bold">PIN anterior</label>
                 <input id="legacy-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" class="w-full p-2 border rounded mb-2">
                 <button type="button" id="legacy-submit" class="w-full bg-slate-700 text-white font-bold py-3 rounded-lg">Continuar sesión anterior</button>
             </div>
             
-            <div class="mt-6 pt-4 border-t border-gray-100 text-left">
-                <p class="text-[9px] text-gray-400 leading-tight">
+            <div class="login-divider mt-6 pt-4 border-t border-gray-100 text-left">
+                <p class="login-legal text-[9px] text-gray-400 leading-tight">
                     <strong>AVISO LEGAL:</strong> Sitio de uso interno para operación y capacitación en flota de autotransporte.
                 </p>
             </div>
@@ -118,7 +269,16 @@
                 <p class="text-[9px] font-bold uppercase text-orange-100 leading-none mt-0.5">PA Chapo</p>
             </div>
         </div>
-        
+        <button type="button" id="theme-toggle-header" data-theme-toggle aria-pressed="false" aria-label="Cambiar a tema oscuro" title="Cambiar a tema oscuro" class="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/40 bg-white/15 text-white transition hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+            <span class="theme-option-dark flex items-center justify-center">
+                <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                <span class="sr-only">Cambiar a tema oscuro</span>
+            </span>
+            <span class="theme-option-light hidden flex items-center justify-center">
+                <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+                <span class="sr-only">Cambiar a tema claro</span>
+            </span>
+        </button>
     </header>
 
     <!-- MENÚ PRINCIPAL -->
@@ -365,7 +525,7 @@
             </div>
 
             <div class="p-4 bg-gray-100 flex flex-col items-center">
-                <div class="w-full bg-white rounded-xl border-2 border-dashed border-gray-300 relative shadow-inner overflow-hidden" style="touch-action: none;">
+                <div class="signature-pad-surface w-full bg-white rounded-xl border-2 border-dashed border-gray-300 relative shadow-inner overflow-hidden" style="touch-action: none;">
                     <canvas id="activeSignaturePad" class="w-full h-48 block" width="500" height="240" style="touch-action: none;"></canvas>
                     <div class="absolute bottom-2 right-2 text-[10px] text-gray-300 pointer-events-none select-none">Firme aquí</div>
                 </div>
@@ -373,11 +533,11 @@
             </div>
 
             <div class="p-3 bg-white border-t border-gray-200 flex justify-between items-center gap-2">
-                <button type="button" onclick="limpiarTrazoModal()" class="px-3 py-2 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg flex items-center gap-1 active:scale-95 transition">
+                <button type="button" onclick="limpiarTrazoModal()" class="px-3 py-2 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg flex items-center gap-1 active:scale-95 transition dark:bg-red-950/60 dark:text-red-300 dark:hover:bg-red-900/60">
                     <i class="fas fa-eraser"></i> Limpiar
                 </button>
                 <div class="flex items-center gap-2">
-                    <button type="button" onclick="cerrarModalFirma()" class="px-3 py-2 text-xs font-medium text-gray-600 hover:bg-gray-100 rounded-lg transition">
+                    <button type="button" onclick="cerrarModalFirma()" class="px-3 py-2 text-xs font-medium text-gray-600 hover:bg-gray-100 rounded-lg transition dark:text-slate-300 dark:hover:bg-slate-800">
                         Cancelar
                     </button>
                     <button type="button" onclick="guardarFirmaModal()" class="px-4 py-2 text-xs font-bold text-white bg-green-600 hover:bg-green-700 rounded-lg shadow flex items-center gap-1.5 active:scale-95 transition">
