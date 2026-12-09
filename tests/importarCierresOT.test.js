@@ -242,7 +242,7 @@ test('admin.html restricts batch OT controls and CSV/PDF exports exclusively to 
     'backupFirestoreBtn', 'btn-vista-catalogo', 'vista-catalogo', 'btn-vista-ranking',
     'vista-ranking', 'btn-vista-reportes', 'cargarMasAntiguos', 'firestoreAudit',
     'downloadFirestoreAudit', 'exportCsv', 'exportPdf', 'btnImportarCierresOT', 'btnOTRapida',
-    'btnCerrarSeleccionadasOT', 'th-ot-select'
+    'btnCerrarSeleccionadasOT', 'th-ot-select', 'herramientas-menu-wrap'
   ];
   const elements = Object.fromEntries(ids.map((id) => [id, element(true)]));
   const adminButton = element(true);
@@ -269,7 +269,7 @@ test('admin.html restricts batch OT controls and CSV/PDF exports exclusively to 
   );
 
   const hidden = (id) => elements[id].classList.contains('hidden');
-  const restringidos = ['exportCsv', 'exportPdf', 'btnImportarCierresOT', 'btnOTRapida', 'btnCerrarSeleccionadasOT', 'th-ot-select'];
+  const restringidos = ['exportCsv', 'exportPdf', 'btnImportarCierresOT', 'btnOTRapida', 'btnCerrarSeleccionadasOT', 'th-ot-select', 'herramientas-menu-wrap'];
 
   // Otro admin NO puede ver botones restringidos aunque tenga rol admin
   context.aplicarPermisosDeInterfaz();
@@ -302,6 +302,82 @@ test('admin.html restricts batch OT controls and CSV/PDF exports exclusively to 
   assert.match(html, /id="btnCerrarSeleccionadasOT"[^>]*class="hidden\b/);
   assert.doesNotMatch(html, /doc\(db,\s*['"]cierres_masivos_ot['"]/);
   assert.doesNotMatch(html, /collection\(db,\s*['"]cierres_masivos_ot['"]/);
+});
+
+test('menú Herramientas agrupa controles de frank@apptolva.com, deja 5 pestañas operativas y cambia de vista limpiamente', () => {
+  const html = readFileSync(new URL('../apptolva_bitacora/admin.html', import.meta.url), 'utf8');
+
+  const inicioMenu = html.indexOf('id="herramientas-menu-wrap"');
+  const finMenu = html.indexOf('<button id="logoutBtn"', inicioMenu);
+  assert.ok(inicioMenu >= 0 && finMenu > inicioMenu);
+  const bloqueMenu = html.slice(inicioMenu, finMenu);
+  assert.match(bloqueMenu, /id="btn-herramientas"[^>]*aria-haspopup="menu"[^>]*aria-expanded="false"[^>]*aria-controls="menu-herramientas"/);
+  assert.match(bloqueMenu, /id="menu-herramientas"[^>]*role="menu"[^>]*aria-labelledby="btn-herramientas"/);
+  for (const idMenu of [
+    'exportCsv', 'exportPdf', 'gestionOperadoresBtn', 'btn-vista-ranking',
+    'btn-vista-catalogo', 'depurarFallasBtn', 'auditFirestoreBtn', 'backupFirestoreBtn'
+  ]) {
+    assert.match(bloqueMenu, new RegExp(`id="${idMenu}"[^>]*role="menuitem"`));
+  }
+  assert.equal((bloqueMenu.match(/<hr aria-hidden="true"/g) || []).length, 2);
+
+  // Barra de pestañas conserva exclusivamente las 5 pestañas operativas
+  const inicioTabs = html.indexOf('id="barra-pestanas-mantenimiento"');
+  const finTabs = html.indexOf('id="vista-emergencias"', inicioTabs);
+  assert.ok(inicioTabs >= 0 && finTabs > inicioTabs);
+  const bloqueTabs = html.slice(inicioTabs, finTabs);
+  for (const tabId of ['btn-vista-reportes', 'btn-vista-emergencias', 'btn-vista-fallas', 'btn-vista-ordenes', 'btn-vista-dashboard']) {
+    assert.match(bloqueTabs, new RegExp(`id="${tabId}"`));
+  }
+  assert.doesNotMatch(bloqueTabs, /btn-vista-ranking|btn-vista-catalogo/);
+
+  // mostrarVistaMantenimiento desactiva las 5 pestañas operativas al abrir Ranking o Catálogo
+  const inicioVistas = html.indexOf('    const vistasTabsOperativas =');
+  const finVistas = html.indexOf('    function itemsVisiblesMenuHerramientas(', inicioVistas);
+  assert.ok(inicioVistas >= 0 && finVistas > inicioVistas);
+  function mockEl(hidden = false) {
+    const classes = new Set(hidden ? ['hidden'] : []);
+    const attrs = new Map();
+    return {
+      classList: {
+        add: (...names) => names.forEach((n) => classes.add(n)),
+        remove: (...names) => names.forEach((n) => classes.delete(n)),
+        contains: (n) => classes.has(n)
+      },
+      setAttribute: (k, v) => attrs.set(k, v),
+      removeAttribute: (k) => attrs.delete(k),
+      getAttribute: (k) => attrs.get(k)
+    };
+  }
+  const idsVistas = [
+    'vista-reportes', 'vista-emergencias', 'vista-fallas', 'vista-ordenes', 'vista-dashboard', 'vista-ranking', 'vista-catalogo',
+    'btn-vista-reportes', 'btn-vista-emergencias', 'btn-vista-fallas', 'btn-vista-ordenes', 'btn-vista-dashboard', 'btn-vista-ranking', 'btn-vista-catalogo'
+  ];
+  const els = Object.fromEntries(idsVistas.map((id) => [id, mockEl(id.startsWith('vista-') && id !== 'vista-reportes')]));
+  const ctx = vm.createContext({
+    state: { role: 'admin', operacionesSensibles: true, rankingSemanal: true },
+    $: (id) => els[id],
+    showToast: () => {}
+  });
+  vm.runInContext(`${html.slice(inicioVistas, finVistas)}`, ctx);
+
+  ctx.mostrarVistaMantenimiento('vista-ranking', false);
+  assert.equal(els['vista-ranking'].classList.contains('hidden'), false);
+  assert.equal(els['vista-reportes'].classList.contains('hidden'), true);
+  assert.equal(els['btn-vista-reportes'].classList.contains('bg-[#7c2d12]'), false);
+  assert.equal(els['btn-vista-ranking'].getAttribute('aria-current'), 'page');
+
+  ctx.mostrarVistaMantenimiento('vista-catalogo', false);
+  assert.equal(els['vista-catalogo'].classList.contains('hidden'), false);
+  assert.equal(els['vista-ranking'].classList.contains('hidden'), true);
+  assert.equal(els['btn-vista-catalogo'].getAttribute('aria-current'), 'page');
+
+  ctx.mostrarVistaMantenimiento('vista-reportes', false);
+  assert.equal(els['vista-reportes'].classList.contains('hidden'), false);
+  assert.equal(els['vista-ranking'].classList.contains('hidden'), true);
+  assert.equal(els['vista-catalogo'].classList.contains('hidden'), true);
+  assert.equal(els['btn-vista-reportes'].classList.contains('bg-[#7c2d12]'), true);
+  assert.equal(els['btn-vista-catalogo'].getAttribute('aria-current'), undefined);
 });
 
 test('classifies unmatched records as CREAR_OT_DIRECTA only when enabled', () => {
