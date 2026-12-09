@@ -270,9 +270,13 @@
             <div class="flex flex-wrap items-center gap-2">
               <button id="btn-fallas-pendientes" type="button" class="rounded-md bg-[#294936] px-3 py-1 text-xs font-black text-white">Pendientes</button>
               <button id="btn-fallas-descartadas" type="button" class="rounded-md border border-slate-300 bg-white px-3 py-1 text-xs font-black text-slate-600">Descartadas</button>
+              <button id="btn-normalizar-ia" type="button" aria-busy="false" aria-disabled="false" class="hidden min-h-[32px] rounded-md border border-sky-700 bg-white px-3 py-1 text-xs font-black text-sky-800 hover:bg-sky-50">
+                <i class="fas fa-wand-magic-sparkles mr-1" aria-hidden="true"></i>Normalizar textos con IA
+              </button>
               <p class="text-xs font-bold text-slate-500">Una tarjeta por equipo · elige qué fallas reparar</p>
             </div>
           </div>
+          <p id="estado-normalizacion-ia" aria-live="polite" class="hidden border-b border-sky-100 bg-sky-50 px-4 py-2 text-xs font-bold text-sky-900"></p>
           <div id="fallas-cards" class="grid gap-4 p-4 sm:grid-cols-2">
             <p class="col-span-full py-6 text-center font-bold text-slate-500">
               Haz clic en la pestaña para cargar las fallas pendientes.
@@ -2109,9 +2113,12 @@
       document.querySelectorAll('.btn-accion-admin').forEach((element) => {
         element.classList.toggle('hidden', !esAdmin);
       });
-      ['exportCsv', 'exportPdf', 'btnImportarCierresOT', 'btnOTRapida', 'btnCerrarSeleccionadasOT', 'th-ot-select'].forEach((id) => {
+      ['exportCsv', 'exportPdf', 'btnImportarCierresOT', 'btnOTRapida', 'btnCerrarSeleccionadasOT', 'th-ot-select', 'btn-normalizar-ia'].forEach((id) => {
         $(id)?.classList.toggle('hidden', !esSuperAdmin);
       });
+      if (!esSuperAdmin) {
+        $('estado-normalizacion-ia')?.classList.add('hidden');
+      }
       if (typeof sincronizarVisibilidadSeleccionOTs === 'function') {
         sincronizarVisibilidadSeleccionOTs(esSuperAdmin);
       }
@@ -3574,17 +3581,31 @@
       const refSeguimiento = doc(db, 'ot_seguimiento', segId);
       const representante = reportesGrupo[0];
       const nombres = (valores) => [...new Set(valores)].join(' / ');
-      const fallasOT = grupos.map((grupo) => ({
-        componente: grupo.componente,
-        componenteKey: grupo.componenteKey,
-        sistema: grupo.sistema,
-        categoria: grupo.sistema,
-        itemReportado: grupo.item,
-        itemOficial: grupo.item,
-        descripcion: grupo.descripcion || grupo.item,
-        economico_componente: grupo.unidad,
-        componenteKeyId: grupo.componenteKeyId || ''
-      }));
+      const textoLimpioGrupo = (grupo) => String(grupo.textoNormalizadoIA || grupo.item || '').trim();
+      const sistemaGrupoOT = (grupo) => (grupo.esGeneral && grupo.sistemaSugeridoIA)
+        ? grupo.sistemaSugeridoIA
+        : grupo.sistema;
+      const fallasOT = grupos.map((grupo) => {
+        const textoLimpio = textoLimpioGrupo(grupo);
+        const original = String(grupo.textoOriginalOperador || '').trim();
+        const descripcionFalla = grupo.textoNormalizadoIA
+          ? (original && original !== textoLimpio
+            ? `${textoLimpio} (Original operador: "${original}")`
+            : textoLimpio)
+          : (grupo.descripcion || grupo.item);
+        return {
+          componente: grupo.componente,
+          componenteKey: grupo.componenteKey,
+          sistema: grupo.sistema,
+          categoria: grupo.sistema,
+          ...(grupo.sistemaSugeridoIA ? { sistema_sugerido_ia: grupo.sistemaSugeridoIA } : {}),
+          itemReportado: grupo.item,
+          itemOficial: grupo.item,
+          descripcion: descripcionFalla,
+          economico_componente: grupo.unidad,
+          componenteKeyId: grupo.componenteKeyId || ''
+        };
+      });
 
       const creada = await runTransaction(db, async (transaction) => {
         const existentes = await Promise.all(refsEquivalentes.map((ref) => transaction.get(ref)));
@@ -3613,7 +3634,7 @@
           operador: representante.driverName || 'No especificado',
           componente: nombres(grupos.map((grupo) => grupo.componente)),
           sistema: nombres(grupos.map((grupo) => grupo.sistema)),
-          descripcion_falla: grupos.map((grupo) => `${window.etiquetasOT.etiquetaComponente(grupo.componente, representante.payload, grupo.unidad, grupo.componenteKey)} | ${grupo.sistema}: ${grupo.item}`).join(' ; '),
+          descripcion_falla: grupos.map((grupo) => `${window.etiquetasOT.etiquetaComponente(grupo.componente, representante.payload, grupo.unidad, grupo.componenteKey)} | ${sistemaGrupoOT(grupo)}: ${textoLimpioGrupo(grupo)}`).join(' ; '),
           estatus: 'NUEVA',
           fecha_apertura: fechaActual,
           updated_at: fechaActual,
@@ -3641,7 +3662,7 @@
           ot_id: otId,
           accion: 'CREACIÓN',
           usuario: state.user?.email || 'Supervisor (panel)',
-          comentario: `OT generada para ${pares.length} incidencia(s) en ${grupos.length} falla(s): ${grupos.map((grupo) => `${grupo.sistema}: ${grupo.item}`).join(' ; ')}.`,
+          comentario: `OT generada para ${pares.length} incidencia(s) en ${grupos.length} falla(s): ${grupos.map((grupo) => `${sistemaGrupoOT(grupo)}: ${textoLimpioGrupo(grupo)}`).join(' ; ')}.`,
           fecha: fechaActual
         });
         refCoberturas.forEach((ref, index) => {
@@ -3744,6 +3765,22 @@
             if (nota && !notas.has(nota)) notas.set(nota, String(reporte.folio || reporte.payload?.folio || reporte.id));
           });
           const lista = [...notas];
+          if (grupo.textoNormalizadoIA) {
+            const textoOriginal = grupo.textoOriginalOperador || grupo.item;
+            const badgeSistema = grupo.sistemaSugeridoIA && grupo.sistemaSugeridoIA !== fila.sistema
+              ? `<span class="ml-1 inline-block whitespace-nowrap rounded border border-sky-200 bg-sky-50 px-1 py-0.5 text-[9px] font-bold text-sky-800">Sistema: ${escapeHtml(grupo.sistemaSugeridoIA)}</span>`
+              : '';
+            const notasExtra = lista.filter(([texto]) => texto !== textoOriginal);
+            return `
+            <li class="text-xs text-slate-700">
+              • <span class="font-semibold text-slate-900">${escapeHtml(grupo.textoNormalizadoIA)}</span>
+              <span class="ml-1 inline-block whitespace-nowrap rounded bg-sky-100 px-1 py-0.5 text-[9px] font-black text-sky-800">${grupo.normalizadoConFallback ? 'Original' : 'IA'}</span>${badgeSistema}
+              ${grupo.reportes.length > 1 ? `<span class="ml-1 inline-block whitespace-nowrap rounded bg-orange-100 px-1 py-0.5 text-[9px] font-black text-orange-700">×${grupo.reportes.length}</span>` : ''}
+              <p class="ml-3 text-[11px] text-slate-500"><span class="font-bold text-slate-400">Original operador:</span> <span class="italic">“${escapeHtml(textoOriginal)}”</span></p>
+              ${notasExtra.slice(0, 2).map(([texto, folio]) => `<p class="ml-3 text-[11px] italic text-slate-500">${escapeHtml(texto)} <span class="not-italic text-slate-400">(${escapeHtml(folio)})</span></p>`).join('')}
+              ${notasExtra.length > 2 ? `<p class="ml-3 text-[10px] text-slate-400">y ${notasExtra.length - 2} nota(s) más</p>` : ''}
+            </li>`;
+          }
           return `
             <li class="text-xs text-slate-700">
               • ${escapeHtml(grupo.item)}
@@ -3855,6 +3892,8 @@
 
     async function mostrarDescartadas() {
       const contenedor = $('fallas-cards');
+      $('btn-normalizar-ia')?.classList.add('hidden');
+      $('estado-normalizacion-ia')?.classList.add('hidden');
       contenedor.innerHTML = '<p class="col-span-full py-6 text-center font-bold text-slate-500"><i class="fas fa-spinner fa-spin mr-2"></i>Cargando fallas descartadas...</p>';
       try {
         const descartadas = await cargarDescartadas();
@@ -3904,6 +3943,7 @@
     // CARGA DE FALLAS DESDE FIRESTORE
     $('btn-fallas-pendientes')?.addEventListener('click', () => cargarFallas());
     $('btn-fallas-descartadas')?.addEventListener('click', () => mostrarDescartadas());
+    $('btn-normalizar-ia')?.addEventListener?.('click', () => normalizarObservacionesVisibles());
     async function cargarFallas() {
       const contenedor = $('fallas-cards');
       if (!contenedor) return;
@@ -4010,6 +4050,18 @@
             || new Date(b.reciente.createdAt) - new Date(a.reciente.createdAt)
           );
         }
+        if (typeof dashState === 'object' && dashState) {
+          dashState.unidadesFallasVisibles = lista;
+        }
+        const btnIa = $('btn-normalizar-ia');
+        if (btnIa?.classList && typeof esCorreoSuperAdmin === 'function') {
+          btnIa.classList.toggle('hidden', !esCorreoSuperAdmin() || !lista.length);
+        }
+        const estadoIa = $('estado-normalizacion-ia');
+        if (estadoIa?.classList) {
+          estadoIa.classList.add('hidden');
+          estadoIa.textContent = '';
+        }
         contenedor.innerHTML = '';
         lista.forEach((unidad) => {
           const tarjeta = document.createElement('article');
@@ -4026,6 +4078,171 @@
         $('alertas-seguridad-conteo').textContent = '--';
         $('alertas-seguridad-lista').textContent = `No se pudieron cargar las alertas: ${error.message}`;
         contenedor.innerHTML = `<p class="col-span-full py-6 text-center font-bold text-red-700">Error: ${escapeHtml(error.message)}</p>`;
+      }
+    }
+
+    function textoCrudoDeGrupo(grupo) {
+      const notas = [];
+      (grupo.reportes || []).forEach(({ falla }) => {
+        const nota = typeof notaDeFalla === 'function' ? notaDeFalla(falla) : '';
+        if (nota && !notas.includes(nota)) notas.push(nota);
+      });
+      if (notas.length) return notas.join('; ');
+      return String(grupo.item || grupo.descripcion || '').trim();
+    }
+
+    function aplicarFallbackObservaciones(entradas) {
+      return entradas.map((entrada) => ({
+        id: entrada.id,
+        texto_original: entrada.texto,
+        texto_normalizado: entrada.texto,
+        sistema_sugerido: entrada.sistema || 'GENERAL / REVISIÓN TALLER',
+        fallback: true
+      }));
+    }
+
+    async function solicitarNormalizacionObservaciones(entradas, {
+      user = state.user,
+      fetchImpl = fetch
+    } = {}) {
+      if (!entradas.length) return { resultados: [], fallback: false };
+      try {
+        if (!user || typeof user.getIdToken !== 'function') {
+          return { resultados: aplicarFallbackObservaciones(entradas), fallback: true };
+        }
+        const token = await user.getIdToken();
+        if (!token) {
+          return { resultados: aplicarFallbackObservaciones(entradas), fallback: true };
+        }
+        const resultadosAcumulados = [];
+        let huboFallback = false;
+        for (let inicio = 0; inicio < entradas.length; inicio += 30) {
+          const lote = entradas.slice(inicio, inicio + 30);
+          const respuesta = await fetchImpl('/.netlify/functions/gemini', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({
+              action: 'normalizar_observaciones',
+              observaciones: lote
+            })
+          });
+          const datos = await respuesta.json().catch(() => ({}));
+          if (!respuesta.ok || !Array.isArray(datos.resultados)) {
+            huboFallback = true;
+            resultadosAcumulados.push(...aplicarFallbackObservaciones(lote));
+          } else {
+            if (datos.fallback) huboFallback = true;
+            const porId = new Map(datos.resultados.map((r, idx) => [String(r?.id ?? idx), r]));
+            lote.forEach((entrada, idx) => {
+              const res = porId.get(String(entrada.id)) || datos.resultados[idx];
+              const textoLimpio = typeof res?.texto_normalizado === 'string' && res.texto_normalizado.trim()
+                ? res.texto_normalizado.trim()
+                : entrada.texto;
+              const esFallback = Boolean(res?.fallback) || textoLimpio === entrada.texto && !res?.texto_normalizado;
+              if (esFallback) huboFallback = true;
+              resultadosAcumulados.push({
+                id: entrada.id,
+                texto_original: entrada.texto,
+                texto_normalizado: textoLimpio,
+                sistema_sugerido: res?.sistema_sugerido || entrada.sistema || 'GENERAL / REVISIÓN TALLER',
+                fallback: esFallback
+              });
+            });
+          }
+        }
+        return { resultados: resultadosAcumulados, fallback: huboFallback };
+      } catch (error) {
+        console.warn('Fallback en normalización IA:', error);
+        return { resultados: aplicarFallbackObservaciones(entradas), fallback: true };
+      }
+    }
+
+    async function normalizarObservacionesVisibles() {
+      const btn = $('btn-normalizar-ia');
+      if (!btn || btn.getAttribute('aria-disabled') === 'true') return;
+      if (typeof esCorreoSuperAdmin === 'function' && !esCorreoSuperAdmin()) return;
+      const unidades = Array.isArray(dashState.unidadesFallasVisibles) ? dashState.unidadesFallasVisibles : [];
+      if (!unidades.length) {
+        showToast('No hay tarjetas visibles para normalizar.');
+        return;
+      }
+
+      const mapaGrupos = new Map();
+      const entradas = [];
+      unidades.forEach((unidad, uIdx) => {
+        (unidad.filas || []).forEach((fila, fIdx) => {
+          (fila.grupos || []).forEach((grupo, gIdx) => {
+            const texto = textoCrudoDeGrupo(grupo);
+            if (!texto) return;
+            const id = `${uIdx}:${fIdx}:${gIdx}`;
+            mapaGrupos.set(id, grupo);
+            entradas.push({
+              id,
+              componente: grupo.componente,
+              sistema: grupo.sistema,
+              texto: texto.slice(0, 500)
+            });
+          });
+        });
+      });
+
+      if (!entradas.length) {
+        showToast('No hay textos pendientes para normalizar.');
+        return;
+      }
+
+      btn.setAttribute('aria-disabled', 'true');
+      btn.setAttribute('aria-busy', 'true');
+      const textoBtnOriginal = btn.innerHTML;
+      btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1" aria-hidden="true"></i>Normalizando con IA…';
+
+      try {
+        const { resultados, fallback } = await solicitarNormalizacionObservaciones(entradas);
+        resultados.forEach((res) => {
+          const grupo = mapaGrupos.get(String(res.id));
+          if (!grupo) return;
+          grupo.textoOriginalOperador = res.texto_original;
+          grupo.textoNormalizadoIA = res.texto_normalizado;
+          grupo.sistemaSugeridoIA = res.sistema_sugerido;
+          grupo.normalizadoConFallback = Boolean(res.fallback);
+        });
+
+        const contenedor = $('fallas-cards');
+        if (contenedor) {
+          const seleccionAnterior = [...contenedor.querySelectorAll('article')].map((art) =>
+            [...art.querySelectorAll('.chk-falla')].map((chk) => chk.checked)
+          );
+          contenedor.innerHTML = '';
+          unidades.forEach((unidad, idxUnidad) => {
+            const tarjeta = document.createElement('article');
+            tarjeta.className = 'flex flex-col gap-3 rounded-lg border border-orange-100 bg-white p-4 shadow-sm';
+            tarjeta.innerHTML = tarjetaUnidadHtml(unidad);
+            const prevChecks = seleccionAnterior[idxUnidad];
+            if (Array.isArray(prevChecks)) {
+              tarjeta.querySelectorAll('.chk-falla').forEach((chk, idxChk) => {
+                if (typeof prevChecks[idxChk] === 'boolean') chk.checked = prevChecks[idxChk];
+              });
+            }
+            enlazarTarjetaUnidad(tarjeta, unidad);
+            contenedor.appendChild(tarjeta);
+          });
+        }
+
+        const estadoIa = $('estado-normalizacion-ia');
+        if (estadoIa) {
+          estadoIa.textContent = fallback
+            ? 'IA no disponible o respuesta parcial: se conservó el texto original del operador como respaldo.'
+            : `Textos normalizados con IA (${resultados.length} observación(es)). Se conserva el texto original para trazabilidad.`;
+          estadoIa.classList.remove('hidden');
+        }
+        showToast(fallback ? 'Sin conexión con IA; se mantuvo el texto original.' : 'Observaciones normalizadas con IA.');
+      } finally {
+        btn.setAttribute('aria-disabled', 'false');
+        btn.setAttribute('aria-busy', 'false');
+        btn.innerHTML = textoBtnOriginal;
       }
     }
 
@@ -4642,17 +4859,31 @@
       const refSeguimiento = doc(db, 'ot_seguimiento', segId);
       const representante = reportesGrupo[0];
       const nombres = (valores) => [...new Set(valores)].join(' / ');
-      const fallasOT = grupos.map((grupo) => ({
-        componente: grupo.componente,
-        componenteKey: grupo.componenteKey,
-        sistema: grupo.sistema,
-        categoria: grupo.sistema,
-        itemReportado: grupo.item,
-        itemOficial: grupo.item,
-        descripcion: grupo.descripcion || grupo.item,
-        economico_componente: grupo.unidad,
-        componenteKeyId: grupo.componenteKeyId || ''
-      }));
+      const textoLimpioGrupo = (grupo) => String(grupo.textoNormalizadoIA || grupo.item || '').trim();
+      const sistemaGrupoOT = (grupo) => (grupo.esGeneral && grupo.sistemaSugeridoIA)
+        ? grupo.sistemaSugeridoIA
+        : grupo.sistema;
+      const fallasOT = grupos.map((grupo) => {
+        const textoLimpio = textoLimpioGrupo(grupo);
+        const original = String(grupo.textoOriginalOperador || '').trim();
+        const descripcionFalla = grupo.textoNormalizadoIA
+          ? (original && original !== textoLimpio
+            ? `${textoLimpio} (Original operador: "${original}")`
+            : textoLimpio)
+          : (grupo.descripcion || grupo.item);
+        return {
+          componente: grupo.componente,
+          componenteKey: grupo.componenteKey,
+          sistema: grupo.sistema,
+          categoria: grupo.sistema,
+          ...(grupo.sistemaSugeridoIA ? { sistema_sugerido_ia: grupo.sistemaSugeridoIA } : {}),
+          itemReportado: grupo.item,
+          itemOficial: grupo.item,
+          descripcion: descripcionFalla,
+          economico_componente: grupo.unidad,
+          componenteKeyId: grupo.componenteKeyId || ''
+        };
+      });
       const camposEjecucion = importarCierresOT.construirActualizacionCierreOT({}, datosCierre);
 
       const creada = await runTransaction(db, async (transaction) => {
@@ -4682,7 +4913,7 @@
           operador: representante.driverName || 'No especificado',
           componente: nombres(grupos.map((grupo) => grupo.componente)),
           sistema: nombres(grupos.map((grupo) => grupo.sistema)),
-          descripcion_falla: grupos.map((grupo) => `${window.etiquetasOT.etiquetaComponente(grupo.componente, representante.payload, grupo.unidad, grupo.componenteKey)} | ${grupo.sistema}: ${grupo.item}`).join(' ; '),
+          descripcion_falla: grupos.map((grupo) => `${window.etiquetasOT.etiquetaComponente(grupo.componente, representante.payload, grupo.unidad, grupo.componenteKey)} | ${sistemaGrupoOT(grupo)}: ${textoLimpioGrupo(grupo)}`).join(' ; '),
           estatus: 'NUEVA',
           fecha_apertura: fechaActual,
           updated_at: fechaActual,

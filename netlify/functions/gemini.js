@@ -5,7 +5,10 @@ import { getFirestore } from "firebase-admin/firestore";
 export const DEFAULT_MODEL = "gemini-3.8-flash";
 export const MODEL_ID_REGEX = /^gemini-[a-z0-9][a-z0-9._-]{0,60}$/i;
 const MAX_BODY_CHARS = 8 * 1024;
+const MAX_BODY_CHARS_NORMALIZACION = 32 * 1024;
 const MAX_MENSAJE_CHARS = 2000;
+const MAX_OBSERVACIONES_BATCH = 40;
+const MAX_OBSERVACION_CHARS = 500;
 const ROLES_AUTORIZADOS = new Set(["operador", "master", "admin", "lectura"]);
 const CODIGOS_TOKEN_INVALIDO = new Set([
   "auth/id-token-expired",
@@ -14,6 +17,71 @@ const CODIGOS_TOKEN_INVALIDO = new Set([
   "auth/argument-error",
   "auth/user-disabled",
 ]);
+
+export const SISTEMAS_OFICIALES_APPTOLVA = [
+  "MOTOR",
+  "FRENOS",
+  "SUSPENSIÓN",
+  "ELÉCTRICO",
+  "SISTEMA HIDRÁULICO",
+  "CARROCERÍA",
+  "INTERIOR",
+  "ACCESORIOS",
+  "ACCESORIOS Y ENGANCHE",
+  "ESTRUCTURA Y SISTEMA DE DESCARGA",
+  "GENERAL / REVISIÓN TALLER",
+];
+
+const ALIAS_SISTEMAS = new Map([
+  ["MOTOR", "MOTOR"],
+  ["FRENOS", "FRENOS"],
+  ["SUSPENSION", "SUSPENSIÓN"],
+  ["ELECTRICO", "ELÉCTRICO"],
+  ["SISTEMA HIDRAULICO", "SISTEMA HIDRÁULICO"],
+  ["HIDRAULICO", "SISTEMA HIDRÁULICO"],
+  ["CARROCERIA", "CARROCERÍA"],
+  ["INTERIOR", "INTERIOR"],
+  ["ACCESORIOS", "ACCESORIOS"],
+  ["ACCESORIOS Y ENGANCHE", "ACCESORIOS Y ENGANCHE"],
+  ["ESTRUCTURA Y SISTEMA DE DESCARGA", "ESTRUCTURA Y SISTEMA DE DESCARGA"],
+  ["ESTRUCTURA", "ESTRUCTURA Y SISTEMA DE DESCARGA"],
+  ["SISTEMA DE DESCARGA", "ESTRUCTURA Y SISTEMA DE DESCARGA"],
+  ["GENERAL / REVISION TALLER", "GENERAL / REVISIÓN TALLER"],
+  ["GENERAL", "GENERAL / REVISIÓN TALLER"],
+]);
+
+const SYSTEM_PROMPT_NORMALIZACION = `
+Eres un editor técnico de mantenimiento de flota pesada para AppTolva (Grupo Bachoco).
+Recibirás una lista numerada de observaciones crudas escritas por operadores en checklists.
+Tu tarea es devolver ÚNICAMENTE un JSON válido con el esquema:
+{
+  "resultados": [
+    {
+      "indice": 0,
+      "texto_normalizado": "...",
+      "sistema_sugerido": "..."
+    }
+  ]
+}
+
+REGLAS ESTRICTAS:
+1. "texto_normalizado": redacta en español claro y técnico de taller corrigiendo ortografía y jerga de operador (por ejemplo: "clhutc" -> "clutch", "parabriza" -> "parabrisas", "reversero" -> "alarma de reversa", "chumasera" -> "chumacera", "plafon" -> "plafón").
+2. PROHIBIDO inventar datos, síntomas, piezas o ubicaciones que no estén en la nota original.
+3. PROHIBIDO modificar, redondear, omitir o agregar números económicos, placas, folios o medidas numéricas del texto original.
+4. "sistema_sugerido": elige exactamente UNO de estos sistemas oficiales de Apptolva:
+   - MOTOR
+   - FRENOS
+   - SUSPENSIÓN
+   - ELÉCTRICO
+   - SISTEMA HIDRÁULICO
+   - CARROCERÍA
+   - INTERIOR
+   - ACCESORIOS
+   - ACCESORIOS Y ENGANCHE
+   - ESTRUCTURA Y SISTEMA DE DESCARGA
+   - GENERAL / REVISIÓN TALLER
+5. Devuelve un elemento en "resultados" por cada entrada recibida conservando su "indice".
+`.trim();
 
 const SYSTEM_PROMPT = `
 Eres el Asistente Técnico y Maestro Mecánico de AppTolva para Flota Pesada T3-S2-R4 en Grupo Bachoco (Planta PA Chapo).
@@ -139,6 +207,194 @@ export function resolverModelo(env = process.env) {
   return MODEL_ID_REGEX.test(model) ? model : null;
 }
 
+function normalizarClaveSistema(texto) {
+  return String(texto || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function resolverSistemaOficial(valor, fallback = "GENERAL / REVISIÓN TALLER") {
+  const clave = normalizarClaveSistema(valor);
+  if (ALIAS_SISTEMAS.has(clave)) return ALIAS_SISTEMAS.get(clave);
+  const directo = SISTEMAS_OFICIALES_APPTOLVA.find(
+    (sistema) => normalizarClaveSistema(sistema) === clave
+  );
+  if (directo) return directo;
+  if (fallback && fallback !== valor) {
+    return resolverSistemaOficial(fallback, "GENERAL / REVISIÓN TALLER");
+  }
+  return "GENERAL / REVISIÓN TALLER";
+}
+
+function extraerNumerosEconomicos(texto) {
+  return String(texto || "").match(/\d{3,}/g) || [];
+}
+
+export function preservaNumerosEconomicos(textoOriginal, textoNormalizado) {
+  const originales = extraerNumerosEconomicos(textoOriginal);
+  const normalizados = extraerNumerosEconomicos(textoNormalizado);
+  if (originales.length !== normalizados.length) return false;
+  const conteos = new Map();
+  for (const num of originales) {
+    conteos.set(num, (conteos.get(num) || 0) + 1);
+  }
+  for (const num of normalizados) {
+    const actual = conteos.get(num) || 0;
+    if (!actual) return false;
+    conteos.set(num, actual - 1);
+  }
+  return true;
+}
+
+function crearFallbackEntrada(entrada) {
+  return {
+    indice: entrada.indice,
+    ...(entrada.id !== undefined ? { id: entrada.id } : {}),
+    texto_original: entrada.texto,
+    texto_normalizado: entrada.texto,
+    sistema_sugerido: resolverSistemaOficial(entrada.sistema),
+    fallback: true,
+  };
+}
+
+function parsearJsonConFences(texto) {
+  const limpio = String(texto || "")
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+  return JSON.parse(limpio);
+}
+
+export function parsearRespuestaNormalizacion(responseText, entradas) {
+  const listaEntradas = Array.isArray(entradas) ? entradas : [];
+  if (!listaEntradas.length) return { resultados: [], fallback: false };
+
+  let itemsCrudos = null;
+  try {
+    const externo = typeof responseText === "string"
+      ? parsearJsonConFences(responseText)
+      : responseText;
+    const textoInterno = externo?.candidates?.[0]?.content?.parts?.[0]?.text;
+    const datos = typeof textoInterno === "string"
+      ? parsearJsonConFences(textoInterno)
+      : externo;
+    if (Array.isArray(datos)) {
+      itemsCrudos = datos;
+    } else if (Array.isArray(datos?.resultados)) {
+      itemsCrudos = datos.resultados;
+    }
+  } catch {
+    itemsCrudos = null;
+  }
+
+  if (!itemsCrudos) {
+    return {
+      resultados: listaEntradas.map(crearFallbackEntrada),
+      fallback: true,
+    };
+  }
+
+  const porIndice = new Map();
+  itemsCrudos.forEach((item, pos) => {
+    if (!item || typeof item !== "object") return;
+    const idx = Number.isInteger(item.indice) ? item.indice : pos;
+    if (!porIndice.has(idx)) porIndice.set(idx, item);
+  });
+
+  const resultados = listaEntradas.map((entrada, pos) => {
+    const candidato = porIndice.get(entrada.indice) ?? porIndice.get(pos);
+    const textoPropuesto = typeof candidato?.texto_normalizado === "string"
+      ? candidato.texto_normalizado.trim()
+      : "";
+    const valido = Boolean(textoPropuesto)
+      && preservaNumerosEconomicos(entrada.texto, textoPropuesto);
+    if (!valido) {
+      return crearFallbackEntrada(entrada);
+    }
+    return {
+      indice: entrada.indice,
+      ...(entrada.id !== undefined ? { id: entrada.id } : {}),
+      texto_original: entrada.texto,
+      texto_normalizado: textoPropuesto,
+      sistema_sugerido: resolverSistemaOficial(
+        candidato?.sistema_sugerido,
+        entrada.sistema
+      ),
+      fallback: false,
+    };
+  });
+
+  return {
+    resultados,
+    fallback: resultados.some((r) => r.fallback),
+  };
+}
+
+function resolverConfigGemini(env) {
+  const model = resolverModelo(env);
+  if (!model) {
+    return { ok: false, status: 500, error: "Modelo de IA configurado no es válido" };
+  }
+  const gatewayKey = (env.GEMINI_API_KEY || "").trim();
+  const gatewayBase = env.GOOGLE_GEMINI_BASE_URL;
+  const directKey = (
+    env.GOOGLE_AI_API_KEY || env.AI_API_KEY || gatewayKey
+  ).trim();
+  const useGateway = Boolean(gatewayKey && gatewayBase);
+  const apiKey = useGateway ? gatewayKey : directKey;
+  const baseUrl = useGateway
+    ? gatewayBase.replace(/\/+$/, "")
+    : "https://generativelanguage.googleapis.com/v1beta";
+
+  if (!apiKey) {
+    return { ok: false, status: 500, error: "AI provider not configured" };
+  }
+  return { ok: true, model, apiKey, baseUrl };
+}
+
+function normalizarEntradasBatch(observaciones) {
+  if (!Array.isArray(observaciones) || !observaciones.length) {
+    return { ok: false, status: 400, error: "Falta el arreglo 'observaciones'" };
+  }
+  if (observaciones.length > MAX_OBSERVACIONES_BATCH) {
+    return {
+      ok: false,
+      status: 413,
+      error: `El lote excede ${MAX_OBSERVACIONES_BATCH} observaciones`,
+    };
+  }
+  const entradas = [];
+  for (let i = 0; i < observaciones.length; i++) {
+    const item = observaciones[i];
+    const esObjeto = item && typeof item === "object" && !Array.isArray(item);
+    const texto = typeof item === "string"
+      ? item.trim()
+      : (typeof item?.texto === "string" ? item.texto.trim() : "");
+    if (!texto) {
+      return { ok: false, status: 400, error: `Observación vacía en índice ${i}` };
+    }
+    if (texto.length > MAX_OBSERVACION_CHARS) {
+      return {
+        ok: false,
+        status: 413,
+        error: `La observación ${i} excede ${MAX_OBSERVACION_CHARS} caracteres`,
+      };
+    }
+    entradas.push({
+      indice: i,
+      ...(esObjeto && item.id !== undefined ? { id: String(item.id) } : {}),
+      componente: esObjeto && typeof item.componente === "string" ? item.componente.trim() : "",
+      sistema: esObjeto && typeof item.sistema === "string" ? item.sistema.trim() : "",
+      texto,
+    });
+  }
+  return { ok: true, entradas };
+}
+
 export function crearHandlerGemini({
   obtenerServicios = serviciosFirebase,
   fetchImpl = fetch,
@@ -154,18 +410,105 @@ export function crearHandlerGemini({
       return jsonResponse({ error: sesion.error }, sesion.status);
     }
 
-    let mensaje;
+    let raw;
+    let data;
     try {
-      const raw = await req.text();
-      if (raw.length > MAX_BODY_CHARS) {
+      raw = await req.text();
+      if (raw.length > MAX_BODY_CHARS_NORMALIZACION) {
         return jsonResponse({ error: "Solicitud demasiado grande" }, 413);
       }
-      const data = JSON.parse(raw);
-      mensaje = typeof data.mensaje === "string" ? data.mensaje.trim() : "";
+      data = JSON.parse(raw);
     } catch {
       return jsonResponse({ error: "JSON inválido" }, 400);
     }
 
+    const accion = typeof data?.action === "string" ? data.action.trim() : "";
+
+    if (accion === "normalizar_observaciones") {
+      if (sesion.rol !== "admin") {
+        return jsonResponse(
+          { error: "Solo administradores pueden normalizar observaciones." },
+          403
+        );
+      }
+      const validacion = normalizarEntradasBatch(data?.observaciones);
+      if (!validacion.ok) {
+        return jsonResponse({ error: validacion.error }, validacion.status);
+      }
+      const { entradas } = validacion;
+      const cfg = resolverConfigGemini(getEnv());
+      if (!cfg.ok) {
+        return jsonResponse(
+          {
+            error: cfg.error,
+            fallback: true,
+            resultados: entradas.map(crearFallbackEntrada),
+          },
+          cfg.status
+        );
+      }
+
+      const listaTexto = entradas
+        .map((e) => {
+          const meta = [
+            e.componente ? `Componente: ${e.componente}` : "",
+            e.sistema ? `Sistema actual: ${e.sistema}` : "",
+          ].filter(Boolean).join(" | ");
+          return `[${e.indice}]${meta ? ` (${meta})` : ""} ${e.texto}`;
+        })
+        .join("\n");
+
+      const payload = {
+        systemInstruction: { parts: [{ text: SYSTEM_PROMPT_NORMALIZACION }] },
+        contents: [{ role: "user", parts: [{ text: listaTexto }] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          temperature: 0.1,
+        },
+      };
+
+      try {
+        const url = `${cfg.baseUrl}/models/${cfg.model}:generateContent`;
+        const response = await fetchImpl(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": cfg.apiKey,
+          },
+          body: JSON.stringify(payload),
+        });
+        const responseText = await response.text();
+        if (!response.ok) {
+          console.error(`Gemini API error ${response.status}: ${responseText}`);
+          return jsonResponse(
+            {
+              error: `Fallo upstream de IA (${response.status})`,
+              fallback: true,
+              resultados: entradas.map(crearFallbackEntrada),
+            },
+            502
+          );
+        }
+        const normalizado = parsearRespuestaNormalizacion(responseText, entradas);
+        return jsonResponse({ ...normalizado, model: cfg.model }, 200);
+      } catch (error) {
+        console.error("Gemini normalizar_observaciones error:", error);
+        return jsonResponse(
+          {
+            error: "Error interno al consultar la IA",
+            fallback: true,
+            resultados: entradas.map(crearFallbackEntrada),
+          },
+          500
+        );
+      }
+    }
+
+    if (raw.length > MAX_BODY_CHARS) {
+      return jsonResponse({ error: "Solicitud demasiado grande" }, 413);
+    }
+
+    const mensaje = typeof data?.mensaje === "string" ? data.mensaje.trim() : "";
     if (!mensaje) {
       return jsonResponse({ error: "Falta el campo 'mensaje'" }, 400);
     }
@@ -176,26 +519,9 @@ export function crearHandlerGemini({
       );
     }
 
-    const env = getEnv();
-    const model = resolverModelo(env);
-    if (!model) {
-      return jsonResponse({ error: "Modelo de IA configurado no es válido" }, 500);
-    }
-
-    const gatewayKey = (env.GEMINI_API_KEY || "").trim();
-    const gatewayBase = env.GOOGLE_GEMINI_BASE_URL;
-    const directKey = (
-      env.GOOGLE_AI_API_KEY || env.AI_API_KEY || gatewayKey
-    ).trim();
-
-    const useGateway = Boolean(gatewayKey && gatewayBase);
-    const apiKey = useGateway ? gatewayKey : directKey;
-    const baseUrl = useGateway
-      ? gatewayBase.replace(/\/+$/, "")
-      : "https://generativelanguage.googleapis.com/v1beta";
-
-    if (!apiKey) {
-      return jsonResponse({ error: "AI provider not configured" }, 500);
+    const cfg = resolverConfigGemini(getEnv());
+    if (!cfg.ok) {
+      return jsonResponse({ error: cfg.error }, cfg.status);
     }
 
     // El prompt del sistema se inyecta aquí para que nunca viaje al navegador.
@@ -206,13 +532,13 @@ export function crearHandlerGemini({
 
     try {
       // La clave va en el header, no en la URL, para que no quede en logs ni trazas.
-      const url = `${baseUrl}/models/${model}:generateContent`;
+      const url = `${cfg.baseUrl}/models/${cfg.model}:generateContent`;
 
       const response = await fetchImpl(url, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
+          "x-goog-api-key": cfg.apiKey,
         },
         body: JSON.stringify(payload),
       });
