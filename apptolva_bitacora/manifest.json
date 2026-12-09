@@ -8,7 +8,7 @@
   "start_url": "/index.html",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
+  "background_color": "#f8fafc",
   "theme_color": "#ea580c",
   "orientation": "portrait-primary",
   "categories": ["business", "productivity"],
@@ -63,17 +63,31 @@
   "screenshots": [
     {
       "src": "/screenshot-mobile.png",
-      "sizes": "1084x2207",
+      "sizes": "780x1688",
       "type": "image/png",
       "form_factor": "narrow",
-      "label": "Vista de bitácora en móvil"
+      "label": "Acceso de operadores en móvil (modo claro)"
+    },
+    {
+      "src": "/screenshot-mobile-dark.png",
+      "sizes": "780x1688",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Acceso de operadores en móvil (modo oscuro)"
     },
     {
       "src": "/screenshot-desktop.png",
       "sizes": "1370x772",
       "type": "image/png",
       "form_factor": "wide",
-      "label": "Panel de control en escritorio"
+      "label": "Acceso de operadores en escritorio (modo claro)"
+    },
+    {
+      "src": "/screenshot-desktop-dark.png",
+      "sizes": "1370x772",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Panel administrativo en escritorio (modo oscuro)"
     }
   ]
 }

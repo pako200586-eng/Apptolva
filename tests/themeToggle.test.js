@@ -213,6 +213,34 @@ test('admin.html incluye botón de tema junto a Actualizar, script temprano y es
   assert.match(html, /html\.dark\s+\.panel-card/);
 
   const sw = readFileSync(new URL('../apptolva_bitacora/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /const CACHE_VERSION = "v163";/);
+  assert.match(sw, /const CACHE_VERSION = "v164";/);
   assert.match(sw, /"\.\/js\/themeToggle\.js"/);
+});
+
+test('manifest.json y sw.js declaran fondo neutro y capturas claro/oscuro con dimensiones reales', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../apptolva_bitacora/manifest.json', import.meta.url), 'utf8'));
+  const sw = readFileSync(new URL('../apptolva_bitacora/sw.js', import.meta.url), 'utf8');
+
+  assert.equal(manifest.background_color, '#f8fafc');
+  assert.equal(manifest.theme_color, '#ea580c');
+  assert.ok(Array.isArray(manifest.screenshots) && manifest.screenshots.length >= 4);
+
+  const formFactors = new Set();
+  for (const shot of manifest.screenshots) {
+    assert.equal(shot.type, 'image/png');
+    assert.ok(shot.src.startsWith('/'));
+    formFactors.add(shot.form_factor);
+
+    const relPath = `../apptolva_bitacora${shot.src}`;
+    const png = readFileSync(new URL(relPath, import.meta.url));
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    const width = png.readUInt32BE(16);
+    const height = png.readUInt32BE(20);
+    assert.equal(shot.sizes, `${width}x${height}`);
+    assert.ok(sw.includes(`".${shot.src}"`), `sw.js debe precachear ${shot.src}`);
+  }
+
+  assert.equal(formFactors.has('narrow'), true);
+  assert.equal(formFactors.has('wide'), true);
+  assert.match(sw, /const CACHE_VERSION = "v164";/);
 });

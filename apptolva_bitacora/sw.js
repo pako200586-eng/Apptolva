@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v163"; // Incremento de versión para forzar actualización
+const CACHE_VERSION = "v164"; // Incremento de versión para forzar actualización
 const CACHE_NAME = `apptolva-cache-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `apptolva-runtime-${CACHE_VERSION}`;
 
@@ -19,7 +19,9 @@ const OFFLINE_URLS = [
   "./favicon-32x32.png",
   "./apple-touch-icon.png",
   "./screenshot-mobile.png",
+  "./screenshot-mobile-dark.png",
   "./screenshot-desktop.png",
+  "./screenshot-desktop-dark.png",
   "./css/fontawesome.min.css",
   "./js/tailwindcss.js",
   "./js/themeToggle.js",
