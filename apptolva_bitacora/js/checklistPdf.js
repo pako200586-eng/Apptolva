@@ -5,7 +5,7 @@
   const NUM_COLS = 3;
   const COL_GAP = 4;
   const COL_W = (CONTENT_W - COL_GAP * (NUM_COLS - 1)) / NUM_COLS;
-  const COL_HEIGHT = 164;
+  const COL_HEIGHT = 159;
   const CAT_BOX_H = 6;
   const CAT_INCREMENT = 9.5;
   const ITEM_INCREMENT = 5.6;
@@ -44,22 +44,26 @@
     doc.setFillColor(248, 250, 252);
     doc.setDrawColor(226, 232, 240);
     doc.setLineWidth(0.3);
-    doc.rect(MARGIN, y, CONTENT_W, 31, 'FD');
+    doc.rect(MARGIN, y, CONTENT_W, 36, 'FD');
     doc.setTextColor(0, 0, 0);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     const half = CONTENT_W / 2;
     const empleado = data.employeeNumber ? '   |   No. EMP: ' + data.employeeNumber : '';
-    doc.text('OPERADOR: ' + data.driverName + empleado, PAGE_W / 2, y + 6, { align: 'center' });
-    doc.line(MARGIN + 3, y + 9, MARGIN + CONTENT_W - 3, y + 9);
+    doc.text('OPERADOR: ' + data.driverName + empleado, PAGE_W / 2, y + 5.5, { align: 'center' });
+    doc.setFontSize(7.5);
+    const licenciaTxt = data.licencia || data.license || 'S/R';
+    const vigenciaTxt = data.vigenciaLicencia || data.licenseExp || 'S/R';
+    doc.text('LICENCIA: ' + licenciaTxt + '   |   VIGENCIA: ' + vigenciaTxt, PAGE_W / 2, y + 10, { align: 'center' });
+    doc.line(MARGIN + 3, y + 12.5, MARGIN + CONTENT_W - 3, y + 12.5);
     doc.setFontSize(8);
-    doc.text('UNIDAD: ' + data.unitId, MARGIN + 3, y + 14.5);
-    doc.text('KM: ' + data.km, MARGIN + half + 3, y + 14.5);
-    doc.text('TOLVA 1: ' + data.tolva1, MARGIN + 3, y + 20);
-    doc.text('TOLVA 2: ' + data.tolva2, MARGIN + half + 3, y + 20);
-    doc.text('DOLLY: ' + data.dolly, MARGIN + 3, y + 25.5);
-    doc.text('ORIGEN: ' + data.origen + '   DESTINO: ' + data.destino, MARGIN + half + 3, y + 25.5);
-    return y + 35;
+    doc.text('UNIDAD: ' + data.unitId, MARGIN + 3, y + 18);
+    doc.text('KM: ' + data.km, MARGIN + half + 3, y + 18);
+    doc.text('TOLVA 1: ' + data.tolva1, MARGIN + 3, y + 23.5);
+    doc.text('TOLVA 2: ' + data.tolva2, MARGIN + half + 3, y + 23.5);
+    doc.text('DOLLY: ' + data.dolly, MARGIN + 3, y + 29);
+    doc.text('ORIGEN: ' + data.origen + '   DESTINO: ' + data.destino, MARGIN + half + 3, y + 29);
+    return y + 40;
   }
 
   function dibujarFirmas(doc, data, sigY) {
@@ -99,7 +103,9 @@
       ...entrada,
       folio: entrada.folio || 'S/F',
       unitId: entrada.unitId || '-',
-      driverName: entrada.driverName || '-',
+      driverName: entrada.driverName || entrada.nombre || '-',
+      licencia: entrada.licencia || entrada.license || '',
+      vigenciaLicencia: entrada.vigenciaLicencia || entrada.licenseExp || '',
       tolva1: entrada.tolva1 || 'S/N',
       tolva2: entrada.tolva2 || 'S/N',
       dolly: entrada.dolly || 'S/N',

@@ -114,8 +114,7 @@
             caret-color: #fb923c;
         }
         html.dark input::placeholder, html.dark textarea::placeholder { color: #94a3b8; }
-        html.dark input:read-only { background-color: #1e293b; color: #cbd5e1; border-color: #475569; }
-        html.dark #revOperador:read-only { background-color: #14532d !important; color: #dcfce7 !important; border-color: #22c55e !important; }
+        html.dark input:read-only { background-color: #1e293b; color: #94a3b8; border-color: #334155; }
         html.dark #view-menu h2, html.dark #view-menu h3 { color: #f8fafc; }
         html.dark #view-menu #estado-sesion,
         html.dark #view-menu #historial-estado,
@@ -341,7 +340,13 @@
                 <p id="respaldos-estado" role="status" class="text-xs text-gray-600 mt-2"></p>
                 <ul id="respaldos-lista" class="mt-2 space-y-2"></ul>
             </section>
-            <p id="estado-sesion" role="status" class="col-span-2 text-xs text-gray-600"></p>
+            <div class="col-span-2 flex flex-wrap items-center justify-between gap-2">
+                <p id="estado-sesion" role="status" class="text-xs text-gray-600"></p>
+                <button id="btn-actualizar-datos-operador" type="button" class="hidden inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 shadow-sm hover:bg-slate-50 active:scale-95 transition dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
+                    <i class="fas fa-rotate" aria-hidden="true"></i><span>Actualizar mis datos</span>
+                </button>
+            </div>
+            <p id="estado-sync-operador" role="status" aria-live="polite" class="col-span-2 hidden text-[11px] font-bold text-slate-500"></p>
             <button id="cerrar-sesion" type="button" class="col-span-2 rounded bg-slate-700 p-3 text-white font-bold">Cerrar sesión</button>
 
             <!-- Botón Reset -->
@@ -382,6 +387,19 @@
                     <input type="text" id="revOperador" class="p-2 border rounded text-xs save-me" placeholder="Nombre Operador">
                     <input type="text" id="revEmpleado" class="p-2 border rounded text-xs font-bold uppercase save-me" placeholder="No. Empleado">
                     <input type="datetime-local" id="revHora" class="p-2 border rounded text-xs save-me">
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2">
+                    <div>
+                        <label for="revLicencia" class="text-[10px] font-bold text-gray-500 uppercase block mb-0.5">Licencia Federal</label>
+                        <input type="text" id="revLicencia" maxlength="40" autocomplete="off" class="w-full p-2 border rounded text-xs font-bold uppercase save-me" placeholder="No. de Licencia">
+                        <p id="revLicenciaAyuda" class="hidden mt-1 text-[10px] font-medium text-amber-700 dark:text-amber-300">Captura este dato una sola vez; se guardará para tus próximos documentos</p>
+                    </div>
+                    <div>
+                        <label for="revVigenciaLicencia" class="text-[10px] font-bold text-gray-500 uppercase block mb-0.5">Vigencia de Licencia</label>
+                        <input type="date" id="revVigenciaLicencia" class="w-full p-2 border rounded text-xs save-me">
+                        <span id="revVigenciaBadge" class="hidden mt-1 inline-block text-[10px] font-bold px-2 py-0.5 rounded-full"></span>
+                        <p id="revVigenciaAyuda" class="hidden mt-1 text-[10px] font-medium text-amber-700 dark:text-amber-300">Captura este dato una sola vez; se guardará para tus próximos documentos</p>
+                    </div>
                 </div>
                 <div class="grid grid-cols-2 gap-2 mb-2">
                     <input type="text" id="revOrigen" class="p-2 border rounded text-xs save-me" placeholder="Origen">
@@ -649,6 +667,8 @@
                 revUnidad: reporte.unitId,
                 revEmpleado: reporte.employeeNumber,
                 revOperador: reporte.driverName,
+                revLicencia: reporte.licencia || reporte.license || '',
+                revVigenciaLicencia: reporte.vigenciaLicencia || reporte.licenseExp || '',
                 revOrigen: reporte.origen === '-' ? '' : reporte.origen,
                 revDestino: reporte.destino === '-' ? '' : reporte.destino,
                 revKm: reporte.km === '-' ? '' : reporte.km
@@ -668,7 +688,7 @@
             document.querySelectorAll('.save-me, textarea, #revFolio').forEach(el => {
                 el.value = '';
                 el.removeAttribute('value');
-                if (el.id === 'revOperador') {
+                if (['revOperador', 'revEmpleado', 'revLicencia', 'revVigenciaLicencia'].includes(el.id)) {
                     el.readOnly = false;
                     el.style.backgroundColor = '';
                     el.style.borderColor = '';
@@ -697,6 +717,9 @@
             setModalidad('full', true);
             setRevTab('tracto');
             actualizarFirmasUI();
+            if (typeof window.aplicarPerfilOperadorChecklist === 'function') {
+                window.aplicarPerfilOperadorChecklist();
+            }
         }
 
         function cargarDatosGuardados() {
@@ -719,6 +742,9 @@
                     }
                     const notice = document.getElementById('draft-notice');
                     if(notice) notice.classList.remove('hidden');
+                }
+                if (typeof window.aplicarPerfilOperadorChecklist === 'function') {
+                    window.aplicarPerfilOperadorChecklist();
                 }
                 renderRevList();
                 actualizarLabelOp();
@@ -873,6 +899,9 @@
                 view.classList.add('active');
             }
             if(id === 'rev') {
+                if (typeof window.aplicarPerfilOperadorChecklist === 'function') {
+                    window.aplicarPerfilOperadorChecklist();
+                }
                 asegurarInicioInspeccion();
                 renderRevList();
                 actualizarFirmasUI();
@@ -1265,6 +1294,8 @@
                 const km = document.getElementById('revKm').value || '-';
                 const origen = document.getElementById('revOrigen').value || '-';
                 const destino = document.getElementById('revDestino').value || '-';
+                const licenciaOperador = String(document.getElementById('revLicencia')?.value || '').trim().replace(/\s+/g, ' ').toUpperCase();
+                const vigenciaLicenciaOperador = String(document.getElementById('revVigenciaLicencia')?.value || '').trim();
                 const fecha = new Date().toLocaleDateString('es-MX');
                 const hora = new Date().toLocaleTimeString('es-MX');
 
@@ -1307,7 +1338,12 @@
                     folio,
                     unitId: u,
                     driverName: opNombre,
+                    nombre: opNombre,
                     employeeNumber: numeroEmpleado,
+                    licencia: licenciaOperador,
+                    license: licenciaOperador,
+                    vigenciaLicencia: vigenciaLicenciaOperador,
+                    licenseExp: vigenciaLicenciaOperador,
                     fecha,
                     hora,
                     km,
@@ -1364,8 +1400,12 @@
                     folio: folio,
                     unitId: u,
                     driverName: opNombre,
+                    nombre: opNombre,
                     employeeNumber: numeroEmpleado,
-                    license: "",
+                    license: licenciaOperador,
+                    licencia: licenciaOperador,
+                    licenseExp: vigenciaLicenciaOperador,
+                    vigenciaLicencia: vigenciaLicenciaOperador,
                     reportType: "checklist",
                     modalidad: modalidadActual,
                     fecha: fecha,
@@ -1400,6 +1440,13 @@
                         localStorage.setItem(FIRESTORE_PENDING_REPORT_DRAFT_KEY, localStorage.getItem(STORAGE_KEY) || "");
                     }
                     const resFirestore = await window.guardarReporteEnFirestore(reportePayload, reporteId);
+
+                    if (typeof window.guardarLicenciaOperadorSiNueva === 'function') {
+                        window.guardarLicenciaOperadorSiNueva({
+                            licencia: licenciaOperador,
+                            vigenciaLicencia: vigenciaLicenciaOperador
+                        });
+                    }
 
                     try {
                         guardarDatosChecklistParaBitacora(reportePayload);
@@ -1664,13 +1711,14 @@
             persistentMultipleTabManager,
             query,
             runTransaction,
+            serverTimestamp,
             setDoc,
             waitForPendingWrites,
             where
         } from "./js/firebase-sdk.js";
         import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "./js/firebase-sdk.js";
         import { iniciarSincronizacionOperadores } from "./js/sincronizarOperadores.js";
-        import { borrarPerfil, borrarRespaldoReporte, guardarPerfil, guardarRespaldoReporte, hayTrabajoAnterior, intervaloHistorial, leerPerfil, listarRespaldosReportes, normalizarUsuarioAcceso, perfilValido, permisosMenu, puedeVerHistorial, registrarEspacio, validarEntrada } from "./js/controlSesion.js";
+        import { actualizarLicenciaPerfilCache, borrarPerfil, borrarRespaldoReporte, debeSincronizarPerfilOperador, esFechaIsoValida, evaluarFechaVigencia, extraerNumeroEmpleado, guardarPerfil, guardarRespaldoReporte, hayTrabajoAnterior, intervaloHistorial, leerPerfil, listarRespaldosReportes, normalizarLicencia, normalizarUsuarioAcceso, perfilValido, permisosMenu, puedeVerHistorial, registrarEspacio, validarEntrada } from "./js/controlSesion.js";
         import {
             TIEMPO_MINIMO_INSPECCION_SEG,
             MIN_CARACTERES_OBS_FALLA,
@@ -1870,12 +1918,17 @@
                 usuarioActivo = user;
                 perfilActivo = profile;
                 window.apptolvaAccesoActivo = true;
+                if (profile?.nombre) {
+                    try { localStorage.setItem('nombreOperadorActual', profile.nombre); } catch (e) {}
+                }
                 const permisos = permisosMenu(user, profile);
                 document.querySelectorAll('[data-modulo-operador]').forEach((boton) => {
                     boton.classList.toggle('hidden', !permisos.operacion);
                 });
                 document.getElementById('titulo-menu').textContent = user.isAnonymous || profile?.rol === 'operador' ? 'Operador' : 'Supervisor';
                 document.getElementById('login-overlay').style.display = 'none';
+                const btnActualizarDatos = document.getElementById('btn-actualizar-datos-operador');
+                if (btnActualizarDatos) btnActualizarDatos.classList.toggle('hidden', user.isAnonymous);
                 const office = document.getElementById('modulos-oficina');
                 office.replaceChildren();
                 if (permisos.panel) {
@@ -1891,6 +1944,9 @@
                     cargarDatosGuardados();
                     datosCargados = true;
                 }
+                if (typeof window.aplicarPerfilOperadorChecklist === 'function') {
+                    window.aplicarPerfilOperadorChecklist();
+                }
                 if (!yaActivo) nav('menu');
                 const pending = localStorage.getItem('apptolva_pending_firestore_report_id');
                 if (pending) observarSincronizacionReporte(pending, undefined, undefined, true);
@@ -1905,11 +1961,260 @@
                 }
             }
 
+            const CLASES_READONLY_OP = ['bg-slate-100', 'text-slate-500', 'cursor-not-allowed', 'dark:bg-slate-800', 'dark:text-slate-400'];
+
+            function aplicarEstadoReadOnlyInput(el, bloquear) {
+                if (!el) return;
+                el.readOnly = bloquear;
+                if (bloquear) {
+                    el.classList.add(...CLASES_READONLY_OP);
+                    el.style.backgroundColor = '';
+                    el.style.borderColor = '';
+                } else {
+                    el.classList.remove(...CLASES_READONLY_OP);
+                }
+            }
+
+            function actualizarBadgeVigenciaChecklist(valor) {
+                const badge = document.getElementById('revVigenciaBadge');
+                if (!badge) return;
+                const evalVig = evaluarFechaVigencia(valor);
+                if (evalVig.estado === 'sin_capturar') {
+                    badge.className = 'hidden mt-1 inline-block text-[10px] font-bold px-2 py-0.5 rounded-full';
+                    badge.textContent = '';
+                    return;
+                }
+                badge.classList.remove('hidden');
+                if (evalVig.estado === 'vencida') {
+                    badge.className = 'mt-1 inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700 border border-red-300 dark:bg-red-950/70 dark:text-red-300 dark:border-red-800';
+                    badge.textContent = `⛔ Licencia vencida (${Math.abs(evalVig.diasRestantes)}d)`;
+                } else if (evalVig.estado === 'por_vencer') {
+                    badge.className = 'mt-1 inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-800';
+                    badge.textContent = `⚠️ Por vencer (${evalVig.diasRestantes}d)`;
+                } else {
+                    badge.className = 'mt-1 inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-green-100 text-green-700 border border-green-200 dark:bg-green-950/70 dark:text-green-300 dark:border-green-800';
+                    badge.textContent = `✅ Vigente (${evalVig.diasRestantes}d)`;
+                }
+            }
+
+            window.aplicarPerfilOperadorChecklist = function() {
+                const user = usuarioActivo;
+                const perfil = perfilActivo || (user && !user.isAnonymous ? leerPerfil(localStorage, projectId, user.uid) : null);
+                const inputOp = document.getElementById('revOperador');
+                const inputEmp = document.getElementById('revEmpleado');
+                const inputLic = document.getElementById('revLicencia');
+                const inputVig = document.getElementById('revVigenciaLicencia');
+                const ayudaLic = document.getElementById('revLicenciaAyuda');
+                const ayudaVig = document.getElementById('revVigenciaAyuda');
+
+                if (!user || user.isAnonymous || !perfil) {
+                    window.apptolvaPerfilBloqueado = false;
+                    if (inputOp) inputOp.setAttribute('list', 'listaOperadoresBachoco');
+                    if (ayudaLic) ayudaLic.classList.add('hidden');
+                    if (ayudaVig) ayudaVig.classList.add('hidden');
+                    actualizarBadgeVigenciaChecklist(inputVig?.value || '');
+                    return;
+                }
+
+                window.apptolvaPerfilBloqueado = true;
+                const numeroEmp = extraerNumeroEmpleado(perfil, user.email || '');
+                const opCatalogo = numeroEmp && window.CATALOGO_OPERADORES ? window.CATALOGO_OPERADORES[numeroEmp] : null;
+                const nombreOficial = opCatalogo?.nombre || perfil.nombre || '';
+
+                if (inputOp) {
+                    inputOp.removeAttribute('list');
+                    if (nombreOficial && inputOp.value !== nombreOficial) {
+                        inputOp.value = nombreOficial;
+                        inputOp.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
+                    aplicarEstadoReadOnlyInput(inputOp, true);
+                }
+                if (inputEmp) {
+                    if (numeroEmp) {
+                        if (inputEmp.value !== numeroEmp) {
+                            inputEmp.value = numeroEmp;
+                            inputEmp.dispatchEvent(new Event('input', { bubbles: true }));
+                        }
+                        aplicarEstadoReadOnlyInput(inputEmp, true);
+                    } else {
+                        aplicarEstadoReadOnlyInput(inputEmp, false);
+                    }
+                }
+                if (inputLic) {
+                    if (perfil.licencia) {
+                        if (inputLic.value !== perfil.licencia) {
+                            inputLic.value = perfil.licencia;
+                            inputLic.dispatchEvent(new Event('input', { bubbles: true }));
+                        }
+                        aplicarEstadoReadOnlyInput(inputLic, true);
+                        if (ayudaLic) ayudaLic.classList.add('hidden');
+                    } else {
+                        aplicarEstadoReadOnlyInput(inputLic, false);
+                        if (ayudaLic) ayudaLic.classList.remove('hidden');
+                    }
+                }
+                if (inputVig) {
+                    const vigPerfil = perfil.vigenciaLicencia || '';
+                    const evalPerfil = evaluarFechaVigencia(vigPerfil);
+                    if (vigPerfil && !evalPerfil.vencida) {
+                        if (inputVig.value !== vigPerfil) {
+                            inputVig.value = vigPerfil;
+                            inputVig.dispatchEvent(new Event('input', { bubbles: true }));
+                        }
+                        aplicarEstadoReadOnlyInput(inputVig, true);
+                        if (ayudaVig) ayudaVig.classList.add('hidden');
+                    } else if (vigPerfil && evalPerfil.vencida) {
+                        if (!inputVig.value) {
+                            inputVig.value = vigPerfil;
+                            inputVig.dispatchEvent(new Event('input', { bubbles: true }));
+                        }
+                        aplicarEstadoReadOnlyInput(inputVig, false);
+                        if (ayudaVig) {
+                            ayudaVig.textContent = 'Tu licencia está vencida; actualiza la fecha tras renovarla';
+                            ayudaVig.classList.remove('hidden');
+                        }
+                    } else {
+                        aplicarEstadoReadOnlyInput(inputVig, false);
+                        if (ayudaVig) {
+                            ayudaVig.textContent = 'Captura este dato una sola vez; se guardará para tus próximos documentos';
+                            ayudaVig.classList.remove('hidden');
+                        }
+                    }
+                    actualizarBadgeVigenciaChecklist(inputVig.value || vigPerfil);
+                }
+                if (typeof window.actualizarLabelOp === 'function') {
+                    window.actualizarLabelOp();
+                }
+            };
+
+            window.guardarLicenciaOperadorSiNueva = function({ licencia = '', vigenciaLicencia = '' } = {}) {
+                const user = usuarioActivo;
+                if (!user || user.isAnonymous || auth.currentUser?.uid !== user.uid) return;
+                const actual = perfilActivo || leerPerfil(localStorage, projectId, user.uid);
+                if (!actual) return;
+
+                const licNorm = normalizarLicencia(licencia);
+                const vigNorm = esFechaIsoValida(vigenciaLicencia) ? vigenciaLicencia.trim() : '';
+                const cambiosCache = {};
+                const cambiosFirestore = {};
+
+                if (licNorm && licNorm !== (actual.licencia || '')) {
+                    cambiosCache.licencia = licNorm;
+                    cambiosFirestore.licencia = licNorm;
+                }
+                if (vigNorm && vigNorm !== (actual.vigenciaLicencia || '')) {
+                    cambiosCache.vigenciaLicencia = vigNorm;
+                    cambiosFirestore.vigenciaLicencia = vigNorm;
+                }
+                if (!Object.keys(cambiosFirestore).length) return;
+
+                const actualizado = actualizarLicenciaPerfilCache(localStorage, projectId, user.uid, cambiosCache);
+                if (actualizado) perfilActivo = actualizado;
+
+                setDoc(doc(db, 'operadores', user.uid), {
+                    ...cambiosFirestore,
+                    updatedAt: serverTimestamp()
+                }, { merge: true }).catch((error) => {
+                    console.warn('No se pudo sincronizar la licencia del operador en Firestore:', error);
+                });
+                window.aplicarPerfilOperadorChecklist();
+            };
+
+            document.getElementById('revVigenciaLicencia')?.addEventListener('input', (e) => {
+                actualizarBadgeVigenciaChecklist(e.target.value);
+            });
+            document.getElementById('revVigenciaLicencia')?.addEventListener('change', (e) => {
+                actualizarBadgeVigenciaChecklist(e.target.value);
+            });
+            document.getElementById('revLicencia')?.addEventListener('blur', (e) => {
+                if (!e.target.readOnly) {
+                    e.target.value = normalizarLicencia(e.target.value);
+                }
+            });
+            window.addEventListener('apptolva-catalogo-operadores', () => {
+                if (window.apptolvaAccesoActivo) window.aplicarPerfilOperadorChecklist();
+            });
+
+            async function sincronizarLicenciaOperadorMenu(user, { forzar = false } = {}) {
+                if (!user || user.isAnonymous || auth.currentUser?.uid !== user.uid) return false;
+                const perfilActual = perfilActivo || leerPerfil(localStorage, projectId, user.uid);
+                if (!perfilActual) return false;
+                if (!forzar && (!navigator.onLine || !debeSincronizarPerfilOperador(perfilActual))) {
+                    return false;
+                }
+                const estadoSyncEl = document.getElementById('estado-sync-operador');
+                const btnSync = document.getElementById('btn-actualizar-datos-operador');
+                if (forzar && btnSync) btnSync.disabled = true;
+                if (forzar && estadoSyncEl) {
+                    estadoSyncEl.textContent = 'Actualizando datos del operador...';
+                    estadoSyncEl.classList.remove('hidden');
+                }
+                try {
+                    const snapOp = await getDocFromServer(doc(db, 'operadores', user.uid));
+                    if (auth.currentUser?.uid !== user.uid) return false;
+                    const dataOp = snapOp.exists() ? snapOp.data() : {};
+                    const licRemota = normalizarLicencia(dataOp.licencia || '');
+                    const vigRemota = esFechaIsoValida(dataOp.vigenciaLicencia) ? dataOp.vigenciaLicencia.trim() : '';
+                    const actualizado = actualizarLicenciaPerfilCache(localStorage, projectId, user.uid, {
+                        licencia: licRemota || perfilActual.licencia || '',
+                        vigenciaLicencia: vigRemota || perfilActual.vigenciaLicencia || '',
+                        licenciaSyncAt: Date.now()
+                    });
+                    if (actualizado) perfilActivo = actualizado;
+                    window.aplicarPerfilOperadorChecklist();
+                    if (forzar && estadoSyncEl) {
+                        estadoSyncEl.textContent = 'Datos actualizados correctamente.';
+                        estadoSyncEl.classList.remove('hidden');
+                    }
+                    return true;
+                } catch (error) {
+                    if (forzar) {
+                        console.warn('No se pudieron actualizar los datos del operador:', error);
+                        if (estadoSyncEl) {
+                            estadoSyncEl.textContent = 'No se pudo conectar; se conservan tus datos locales.';
+                            estadoSyncEl.classList.remove('hidden');
+                        }
+                    } else {
+                        // Sincronización silenciosa de 24 h: conserva caché local sin interrumpir al operador.
+                        console.warn('Sync silencioso de perfil omitido por red inestable:', error?.code || error?.message || error);
+                    }
+                    return false;
+                } finally {
+                    if (forzar && btnSync) btnSync.disabled = false;
+                }
+            }
+
+            document.getElementById('btn-actualizar-datos-operador')?.addEventListener('click', () => {
+                if (usuarioActivo && !usuarioActivo.isAnonymous) {
+                    sincronizarLicenciaOperadorMenu(usuarioActivo, { forzar: true });
+                }
+            });
+
             async function comprobarPerfil(user, version, cached) {
                 try {
                     const snapshot = await getDocFromServer(doc(db, 'usuarios', user.email.toLowerCase()));
                     if (version !== versionAuth) return;
-                    const profile = snapshot.exists() ? perfilValido(snapshot.data(), user.displayName || user.email) : null;
+                    const rawData = snapshot.exists() ? snapshot.data() : null;
+                    let licData = {
+                        licencia: cached?.licencia || '',
+                        vigenciaLicencia: cached?.vigenciaLicencia || '',
+                        licenciaSyncAt: cached?.licenciaSyncAt || 0
+                    };
+                    if (rawData && (!cached || debeSincronizarPerfilOperador(cached))) {
+                        try {
+                            const snapOp = await getDocFromServer(doc(db, 'operadores', user.uid));
+                            if (version !== versionAuth) return;
+                            const op = snapOp.exists() ? snapOp.data() : {};
+                            licData = {
+                                licencia: normalizarLicencia(op.licencia || '') || licData.licencia,
+                                vigenciaLicencia: (esFechaIsoValida(op.vigenciaLicencia) ? op.vigenciaLicencia.trim() : '') || licData.vigenciaLicencia,
+                                licenciaSyncAt: Date.now()
+                            };
+                        } catch (errorOp) {
+                            console.warn('No se pudo leer operadores/{uid} en comprobarPerfil:', errorOp?.code || errorOp?.message || errorOp);
+                        }
+                    }
+                    const profile = rawData ? perfilValido({ ...rawData, ...licData }, user.displayName || user.email, user.email) : null;
                     if (!profile) {
                         borrarPerfil(localStorage);
                         usuarioActivo = null;
@@ -2012,15 +2317,24 @@
                     if (cached) {
                         registrarEspacio(localStorage, projectId, user);
                         habilitarAcceso(user, cached, true);
+                        if (navigator.onLine && debeSincronizarPerfilOperador(cached)) {
+                            sincronizarLicenciaOperadorMenu(user, { forzar: false });
+                        }
+                    } else if (navigator.onLine || !cached) {
+                        comprobarPerfil(user, version, cached);
                     }
-                    if (navigator.onLine || !cached) comprobarPerfil(user, version, cached);
                 } catch (error) {
                     mostrarError(error.message);
                 }
             });
             window.addEventListener('online', () => {
                 if (auth.currentUser && !auth.currentUser.isAnonymous) {
-                    comprobarPerfil(auth.currentUser, versionAuth, leerPerfil(localStorage, projectId, auth.currentUser.uid));
+                    const cached = leerPerfil(localStorage, projectId, auth.currentUser.uid);
+                    if (!cached) {
+                        comprobarPerfil(auth.currentUser, versionAuth, null);
+                    } else if (debeSincronizarPerfilOperador(cached)) {
+                        sincronizarLicenciaOperadorMenu(auth.currentUser, { forzar: false });
+                    }
                 }
             });
 
@@ -2109,7 +2423,8 @@
                     unit_id: reportePayload.unitId || "",
                     driver_name: reportePayload.driverName || "",
                     employee_number: reportePayload.employeeNumber || "",
-                    license: reportePayload.license || "",
+                    license: reportePayload.license || reportePayload.licencia || "",
+                    vigencia_licencia: reportePayload.vigenciaLicencia || reportePayload.licenseExp || "",
                     priority: reportePayload.priority || "baja",
                     payload: reportePayload,
                     created_at: new Date().toISOString(),
@@ -2299,7 +2614,7 @@
             }
 
             function aplicarOperadorPorNumero(numStr) {
-                if (sincronizando) return false;
+                if (sincronizando || window.apptolvaPerfilBloqueado) return false;
                 const num = (numStr || "").trim();
                 if (catalogo[num]) {
                     const op = catalogo[num];
@@ -2331,7 +2646,7 @@
             }
 
             function resolverDesdeTexto(texto) {
-                if (sincronizando || !texto) return;
+                if (sincronizando || window.apptolvaPerfilBloqueado || !texto) return;
                 const str = texto.trim();
                 const match = str.match(/^(\d+)\s*[-–]\s*(.+)$/);
                 if (match && catalogo[match[1]]) {

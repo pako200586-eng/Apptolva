@@ -104,11 +104,100 @@ export function validarEntrada(storage, projectId, email) {
   }
 }
 
-export function perfilValido(data, nombreAlternativo = '') {
+export const TTL_SYNC_PERFIL_OPERADOR_MS = 24 * 60 * 60 * 1000;
+export const DIAS_ALERTA_VIGENCIA_LICENCIA = 30;
+
+export function normalizarLicencia(valor) {
+  return String(valor ?? '').trim().replace(/\s+/g, ' ').toUpperCase().slice(0, 40);
+}
+
+export function esFechaIsoValida(valor) {
+  if (typeof valor !== 'string') return false;
+  const limpia = valor.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(limpia)) return false;
+  const [anio, mes, dia] = limpia.split('-').map(Number);
+  const fecha = new Date(anio, mes - 1, dia);
+  return fecha.getFullYear() === anio && fecha.getMonth() === mes - 1 && fecha.getDate() === dia;
+}
+
+export function extraerNumeroEmpleado(profile, email = '') {
+  const directo = String(profile?.numeroEmpleado ?? profile?.numero_empleado ?? '').trim();
+  if (directo) return directo;
+  const match = String(email || '').trim().match(/^(\d+)@apptolva\.com$/i);
+  return match ? match[1] : '';
+}
+
+export function evaluarFechaVigencia(vigenciaLicencia, ahora = new Date()) {
+  if (!esFechaIsoValida(vigenciaLicencia)) {
+    return { estado: 'sin_capturar', diasRestantes: null, vencida: false, porVencer: false };
+  }
+  const [anio, mes, dia] = vigenciaLicencia.trim().split('-').map(Number);
+  const fechaExp = new Date(anio, mes - 1, dia);
+  const hoy = new Date(ahora);
+  hoy.setHours(0, 0, 0, 0);
+  const diasRestantes = Math.round((fechaExp - hoy) / 86400000);
+  if (diasRestantes < 0) {
+    return { estado: 'vencida', diasRestantes, vencida: true, porVencer: false };
+  }
+  if (diasRestantes <= DIAS_ALERTA_VIGENCIA_LICENCIA) {
+    return { estado: 'por_vencer', diasRestantes, vencida: false, porVencer: true };
+  }
+  return { estado: 'vigente', diasRestantes, vencida: false, porVencer: false };
+}
+
+export function evaluarEstadoLicenciaOperador(licencia, vigenciaLicencia, ahora = new Date()) {
+  const lic = normalizarLicencia(licencia);
+  if (!lic || !esFechaIsoValida(vigenciaLicencia)) {
+    return { estado: 'sin_capturar', etiqueta: 'Sin capturar', diasRestantes: null, vencida: false, porVencer: false };
+  }
+  const res = evaluarFechaVigencia(vigenciaLicencia, ahora);
+  const etiquetas = { vencida: 'Vencida', por_vencer: 'Por vencer', vigente: 'Vigente' };
+  return { ...res, etiqueta: etiquetas[res.estado] || 'Sin capturar' };
+}
+
+export function debeSincronizarPerfilOperador(profile, ahoraMs = Date.now(), ttlMs = TTL_SYNC_PERFIL_OPERADOR_MS) {
+  if (!profile) return true;
+  const syncAt = Number(profile.licenciaSyncAt);
+  if (!Number.isFinite(syncAt) || syncAt <= 0) return true;
+  return (ahoraMs - syncAt) > ttlMs;
+}
+
+export function perfilValido(data, nombreAlternativo = '', emailAlternativo = '') {
   if (!data || !ROLES.has(data.rol)) return null;
   const nombre = typeof data.nombre === 'string' && data.nombre.trim()
     ? data.nombre.trim() : nombreAlternativo;
-  return nombre ? { rol: data.rol, nombre, rolEvaluaciones: data.rol_evaluaciones || null } : null;
+  if (!nombre) return null;
+  const profile = { rol: data.rol, nombre, rolEvaluaciones: data.rol_evaluaciones || null };
+  const numeroEmpleado = extraerNumeroEmpleado(data, emailAlternativo);
+  if (numeroEmpleado) profile.numeroEmpleado = numeroEmpleado;
+  const licencia = normalizarLicencia(data.licencia);
+  if (licencia) profile.licencia = licencia;
+  if (esFechaIsoValida(data.vigenciaLicencia)) profile.vigenciaLicencia = data.vigenciaLicencia.trim();
+  const syncAt = Number(data.licenciaSyncAt);
+  if (Number.isFinite(syncAt) && syncAt > 0) profile.licenciaSyncAt = syncAt;
+  return profile;
+}
+
+export function actualizarLicenciaPerfilCache(storage, projectId, uid, cambios = {}) {
+  const actual = leerPerfil(storage, projectId, uid);
+  if (!actual) return null;
+  const next = { ...actual };
+  if (cambios.licencia !== undefined) {
+    const lic = normalizarLicencia(cambios.licencia);
+    if (lic) next.licencia = lic;
+    else delete next.licencia;
+  }
+  if (cambios.vigenciaLicencia !== undefined) {
+    const vig = typeof cambios.vigenciaLicencia === 'string' ? cambios.vigenciaLicencia.trim() : '';
+    if (esFechaIsoValida(vig)) next.vigenciaLicencia = vig;
+    else delete next.vigenciaLicencia;
+  }
+  if (cambios.licenciaSyncAt !== undefined) {
+    const syncAt = Number(cambios.licenciaSyncAt);
+    if (Number.isFinite(syncAt) && syncAt > 0) next.licenciaSyncAt = syncAt;
+  }
+  guardarPerfil(storage, projectId, uid, next);
+  return next;
 }
 
 export function permisosMenu(user, profile) {
