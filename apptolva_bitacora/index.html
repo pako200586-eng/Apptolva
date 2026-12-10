@@ -2019,7 +2019,7 @@
                 window.apptolvaPerfilBloqueado = true;
                 const numeroEmp = extraerNumeroEmpleado(perfil, user.email || '');
                 const opCatalogo = numeroEmp && window.CATALOGO_OPERADORES ? window.CATALOGO_OPERADORES[numeroEmp] : null;
-                const nombreOficial = opCatalogo?.nombre || perfil.nombre || '';
+                const nombreOficial = String(perfil.nombre || '').trim() || opCatalogo?.nombre || '';
 
                 if (inputOp) {
                     inputOp.removeAttribute('list');
@@ -2155,7 +2155,22 @@
                     const dataOp = snapOp.exists() ? snapOp.data() : {};
                     const licRemota = normalizarLicencia(dataOp.licencia || '');
                     const vigRemota = esFechaIsoValida(dataOp.vigenciaLicencia) ? dataOp.vigenciaLicencia.trim() : '';
+                    let extraUsuario = {};
+                    if ((!perfilActual.numeroEmpleado || forzar) && user.email) {
+                        try {
+                            const snapUsr = await getDocFromServer(doc(db, 'usuarios', user.email.toLowerCase()));
+                            if (snapUsr.exists()) {
+                                const usrData = snapUsr.data() || {};
+                                const numUsr = extraerNumeroEmpleado(usrData, user.email);
+                                if (numUsr) extraUsuario.numeroEmpleado = numUsr;
+                                if (typeof usrData.nombre === 'string' && usrData.nombre.trim()) {
+                                    extraUsuario.nombre = usrData.nombre.trim();
+                                }
+                            }
+                        } catch (_) {}
+                    }
                     const actualizado = actualizarLicenciaPerfilCache(localStorage, projectId, user.uid, {
+                        ...extraUsuario,
                         licencia: licRemota || perfilActual.licencia || '',
                         vigenciaLicencia: vigRemota || perfilActual.vigenciaLicencia || '',
                         licenciaSyncAt: Date.now()

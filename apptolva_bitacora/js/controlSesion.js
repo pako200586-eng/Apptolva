@@ -121,7 +121,8 @@ export function esFechaIsoValida(valor) {
 }
 
 export function extraerNumeroEmpleado(profile, email = '') {
-  const directo = String(profile?.numeroEmpleado ?? profile?.numero_empleado ?? '').trim();
+  const raw = profile?.numero_empleado ?? profile?.numeroEmpleado;
+  const directo = raw !== null && raw !== undefined ? String(raw).trim() : '';
   if (directo) return directo;
   const match = String(email || '').trim().match(/^(\d+)@apptolva\.com$/i);
   return match ? match[1] : '';
@@ -182,6 +183,14 @@ export function actualizarLicenciaPerfilCache(storage, projectId, uid, cambios =
   const actual = leerPerfil(storage, projectId, uid);
   if (!actual) return null;
   const next = { ...actual };
+  if (cambios.nombre !== undefined) {
+    const nom = typeof cambios.nombre === 'string' ? cambios.nombre.trim() : '';
+    if (nom) next.nombre = nom;
+  }
+  if (cambios.numeroEmpleado !== undefined) {
+    const num = String(cambios.numeroEmpleado ?? '').trim();
+    if (num) next.numeroEmpleado = num;
+  }
   if (cambios.licencia !== undefined) {
     const lic = normalizarLicencia(cambios.licencia);
     if (lic) next.licencia = lic;
@@ -198,6 +207,198 @@ export function actualizarLicenciaPerfilCache(storage, projectId, uid, cambios =
   }
   guardarPerfil(storage, projectId, uid, next);
   return next;
+}
+
+const CORREOS_SERVICIO_EXCLUIDOS = /^(frank|mantenimiento|vigilancia)@/i;
+const ROLES_USUARIOS_LICENCIAS = new Set(['operador', 'master', 'lectura']);
+
+export function esCuentaServicioAdmin(email, rol = '') {
+  return String(rol || '').trim().toLowerCase() === 'admin'
+    || CORREOS_SERVICIO_EXCLUIDOS.test(String(email || '').trim());
+}
+
+function normalizarTextoBusqueda(valor) {
+  return String(valor || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toUpperCase();
+}
+
+export function construirPadronLicenciasAdmin({ usuariosDocs = [], operadoresDocs = [], catalogoOperadores = {} } = {}) {
+  const catalogo = catalogoOperadores && typeof catalogoOperadores === 'object' ? catalogoOperadores : {};
+  const padronNums = new Set(Object.keys(catalogo).map((k) => String(k).trim()).filter(Boolean));
+  const opsPorUid = new Map();
+
+  for (const op of operadoresDocs || []) {
+    const id = String(op?.id ?? op?.uid ?? '').trim();
+    if (id) opsPorUid.set(id, op);
+  }
+
+  const prioridadCandidato = (cand) => {
+    let score = 0;
+    if (cand.uid) score += 100;
+    const opDoc = cand.uid ? opsPorUid.get(cand.uid) : null;
+    if (opDoc && (normalizarLicencia(opDoc.licencia || '') || opDoc.requiereLicencia === true)) score += 40;
+    if (cand.rolEvaluaciones === 'evaluador') score += 20;
+    if (cand.rol === 'operador' || cand.rol === 'master') score += 10;
+    if (cand.numeroEmpleado && !/^\d+@apptolva\.com$/i.test(cand.email)) score += 5;
+    return score;
+  };
+
+  const porClave = new Map();
+
+  for (const u of usuariosDocs || []) {
+    if (!u || u.activo === false || String(u.estatus || '').trim().toLowerCase() === 'baja') continue;
+    const email = String(u.id ?? u.email ?? '').trim().toLowerCase();
+    const rol = String(u.rol || '').trim().toLowerCase();
+    const uid = typeof u.uid === 'string' ? u.uid.trim() : '';
+    const numeroEmpleado = extraerNumeroEmpleado(u, email);
+    const enPadronFlota = Boolean(numeroEmpleado && padronNums.has(numeroEmpleado));
+
+    if (esCuentaServicioAdmin(email, rol) && !enPadronFlota) continue;
+    if (!ROLES_USUARIOS_LICENCIAS.has(rol)) continue;
+
+    const candidato = {
+      uid,
+      email,
+      rol,
+      rolEvaluaciones: u.rol_evaluaciones || null,
+      numeroEmpleado,
+      nombre: String(u.nombre || catalogo[numeroEmpleado]?.nombre || email || 'Sin nombre').trim(),
+      enPadronFlota
+    };
+
+    const clave = numeroEmpleado ? `emp:${numeroEmpleado}` : (uid ? `uid:${uid}` : `email:${email}`);
+    const previo = porClave.get(clave);
+    if (!previo || prioridadCandidato(candidato) > prioridadCandidato(previo)) {
+      porClave.set(clave, candidato);
+    }
+  }
+
+  const registros = [];
+  const uidsProcesados = new Set();
+  const empleadosProcesados = new Set();
+
+  for (const item of porClave.values()) {
+    if (item.uid) uidsProcesados.add(item.uid);
+    if (item.numeroEmpleado) empleadosProcesados.add(item.numeroEmpleado);
+    const opDoc = item.uid ? (opsPorUid.get(item.uid) || {}) : {};
+    const licencia = normalizarLicencia(opDoc.licencia || '');
+    const vigenciaLicencia = String(opDoc.vigenciaLicencia || '').trim();
+    const requiereLicencia = opDoc.requiereLicencia === true;
+    const enPadronFlota = Boolean(item.numeroEmpleado && padronNums.has(item.numeroEmpleado));
+    registros.push({
+      ...item,
+      nombre: String(item.nombre || opDoc.nombre || catalogo[item.numeroEmpleado]?.nombre || 'Operador').trim(),
+      licencia,
+      vigenciaLicencia,
+      requiereLicencia,
+      enPadronFlota,
+      enVistaPrincipal: enPadronFlota || Boolean(licencia) || requiereLicencia
+    });
+  }
+
+  for (const [uid, opDoc] of opsPorUid.entries()) {
+    if (uidsProcesados.has(uid)) continue;
+    const numeroEmpleado = extraerNumeroEmpleado(opDoc, '');
+    const licencia = normalizarLicencia(opDoc.licencia || '');
+    const vigenciaLicencia = String(opDoc.vigenciaLicencia || '').trim();
+    const requiereLicencia = opDoc.requiereLicencia === true;
+    const enPadronFlota = Boolean(numeroEmpleado && padronNums.has(numeroEmpleado));
+    if (!enPadronFlota && !licencia && !requiereLicencia) continue;
+
+    if (numeroEmpleado && empleadosProcesados.has(numeroEmpleado)) {
+      const existente = registros.find((r) => r.numeroEmpleado === numeroEmpleado);
+      if (existente && !existente.uid) {
+        existente.uid = uid;
+        existente.licencia = licencia;
+        existente.vigenciaLicencia = vigenciaLicencia;
+        existente.requiereLicencia = requiereLicencia;
+        existente.enVistaPrincipal = true;
+        continue;
+      }
+    }
+
+    if (numeroEmpleado) empleadosProcesados.add(numeroEmpleado);
+    registros.push({
+      uid,
+      email: '',
+      rol: '',
+      rolEvaluaciones: null,
+      numeroEmpleado,
+      nombre: String(opDoc.nombre || catalogo[numeroEmpleado]?.nombre || 'Operador').trim(),
+      licencia,
+      vigenciaLicencia,
+      requiereLicencia,
+      enPadronFlota,
+      enVistaPrincipal: true
+    });
+  }
+
+  for (const [num, info] of Object.entries(catalogo)) {
+    const numeroEmpleado = String(num).trim();
+    if (!numeroEmpleado || empleadosProcesados.has(numeroEmpleado)) continue;
+    registros.push({
+      uid: '',
+      email: '',
+      rol: '',
+      rolEvaluaciones: null,
+      numeroEmpleado,
+      nombre: String(info?.nombre || '').trim(),
+      licencia: '',
+      vigenciaLicencia: '',
+      requiereLicencia: false,
+      enPadronFlota: true,
+      enVistaPrincipal: true
+    });
+  }
+
+  return registros;
+}
+
+export function filtrarPadronLicenciasAdmin(registros = [], { filtroEstado = 'todos', busqueda = '', ahora = new Date() } = {}) {
+  const q = normalizarTextoBusqueda(busqueda);
+  const enriquecidos = (registros || []).map((reg) => {
+    const licencia = normalizarLicencia(reg.licencia || '');
+    const vigenciaLicencia = String(reg.vigenciaLicencia || '').trim();
+    const enPadronFlota = Boolean(reg.enPadronFlota);
+    const requiereLicencia = reg.requiereLicencia === true;
+    const enVistaPrincipal = enPadronFlota || Boolean(licencia) || requiereLicencia;
+    return {
+      ...reg,
+      licencia,
+      vigenciaLicencia,
+      enPadronFlota,
+      requiereLicencia,
+      enVistaPrincipal,
+      estadoInfo: evaluarEstadoLicenciaOperador(licencia, vigenciaLicencia, ahora)
+    };
+  });
+
+  const flota = enriquecidos.filter((r) => r.enVistaPrincipal);
+  const fueraCatalogo = enriquecidos.filter((r) => !r.enVistaPrincipal);
+  const sinCapturarFlota = flota.filter((r) => r.estadoInfo.estado === 'sin_capturar').length;
+
+  const base = filtroEstado === 'fuera_catalogo' ? fueraCatalogo : flota;
+  const filas = base
+    .filter((reg) => {
+      if (filtroEstado !== 'todos' && filtroEstado !== 'fuera_catalogo' && reg.estadoInfo.estado !== filtroEstado) {
+        return false;
+      }
+      if (!q) return true;
+      return normalizarTextoBusqueda(reg.nombre).includes(q)
+        || normalizarTextoBusqueda(reg.numeroEmpleado).includes(q)
+        || normalizarTextoBusqueda(reg.email).includes(q);
+    })
+    .sort((a, b) => String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es-MX'));
+
+  return {
+    filas,
+    totalFlota: flota.length,
+    sinCapturarFlota,
+    fueraCatalogoCount: fueraCatalogo.length
+  };
 }
 
 export function permisosMenu(user, profile) {

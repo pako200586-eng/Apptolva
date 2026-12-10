@@ -229,6 +229,6 @@ test('admin.html y sw.js integran filtro de periodo, banner obligatorio de deuda
 
   // sw.js versionado y precacheando el nuevo módulo
   const sw = readFileSync(new URL('../apptolva_bitacora/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /const CACHE_VERSION = "v165";/);
+  assert.match(sw, /const CACHE_VERSION = "v166";/);
   assert.match(sw, /"\.\/js\/dashboardPeriodo\.js"/);
 });
