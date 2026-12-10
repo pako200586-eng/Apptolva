@@ -799,6 +799,23 @@
               </div>
             </div>
           </div>
+          <div class="flex flex-wrap items-center gap-2 border-b border-orange-100 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-900">
+            <div id="filtros-rapidos-ot" role="group" aria-label="Filtrar órdenes por estatus" class="flex flex-wrap gap-1.5">
+              <button type="button" data-filtro-ot="activas" aria-pressed="true" class="rounded-full border px-3 py-1.5 text-xs font-black transition border-[#7c2d12] bg-[#7c2d12] text-white dark:border-orange-600 dark:bg-orange-600">Activas <span data-conteo-ot class="ml-1 rounded-full bg-black/10 px-1.5 py-0.5 text-[10px]">0</span></button>
+              <button type="button" data-filtro-ot="nuevas" aria-pressed="false" class="rounded-full border px-3 py-1.5 text-xs font-black transition border-[#7c2d12] bg-white text-[#7c2d12] hover:bg-orange-50 dark:border-orange-400 dark:bg-slate-900 dark:text-orange-300 dark:hover:bg-slate-800">Nuevas <span data-conteo-ot class="ml-1 rounded-full bg-black/10 px-1.5 py-0.5 text-[10px]">0</span></button>
+              <button type="button" data-filtro-ot="proceso" aria-pressed="false" class="rounded-full border px-3 py-1.5 text-xs font-black transition border-[#7c2d12] bg-white text-[#7c2d12] hover:bg-orange-50 dark:border-orange-400 dark:bg-slate-900 dark:text-orange-300 dark:hover:bg-slate-800">En Proceso <span data-conteo-ot class="ml-1 rounded-full bg-black/10 px-1.5 py-0.5 text-[10px]">0</span></button>
+              <button type="button" data-filtro-ot="refaccion" aria-pressed="false" class="rounded-full border px-3 py-1.5 text-xs font-black transition border-[#7c2d12] bg-white text-[#7c2d12] hover:bg-orange-50 dark:border-orange-400 dark:bg-slate-900 dark:text-orange-300 dark:hover:bg-slate-800">Pend. Refacción <span data-conteo-ot class="ml-1 rounded-full bg-black/10 px-1.5 py-0.5 text-[10px]">0</span></button>
+              <button type="button" data-filtro-ot="cerradas" aria-pressed="false" class="rounded-full border px-3 py-1.5 text-xs font-black transition border-[#7c2d12] bg-white text-[#7c2d12] hover:bg-orange-50 dark:border-orange-400 dark:bg-slate-900 dark:text-orange-300 dark:hover:bg-slate-800">Cerradas <span data-conteo-ot class="ml-1 rounded-full bg-black/10 px-1.5 py-0.5 text-[10px]">0</span></button>
+              <button type="button" data-filtro-ot="todas" aria-pressed="false" class="rounded-full border px-3 py-1.5 text-xs font-black transition border-[#7c2d12] bg-white text-[#7c2d12] hover:bg-orange-50 dark:border-orange-400 dark:bg-slate-900 dark:text-orange-300 dark:hover:bg-slate-800">Todas <span data-conteo-ot class="ml-1 rounded-full bg-black/10 px-1.5 py-0.5 text-[10px]">0</span></button>
+            </div>
+            <div class="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
+              <input id="buscadorOT" type="search" autocomplete="off" placeholder="Folio, unidad o falla (OT-587, 14129, frenos)" aria-label="Buscar órdenes por folio, unidad o falla" class="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-[#7c2d12] sm:w-72 sm:flex-none">
+              <select id="ordenarOT" aria-label="Ordenar órdenes" class="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-[#7c2d12]">
+                <option value="recientes" selected>Más recientes primero</option>
+                <option value="estatus">Orden por estatus / folio</option>
+              </select>
+            </div>
+          </div>
           <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-orange-100 text-sm">
               <thead class="bg-orange-50 text-left text-xs uppercase tracking-wide text-[#7c2d12]">
@@ -808,10 +825,10 @@
                   </th>
                   <th class="px-4 py-3">OT</th>
                   <th class="px-4 py-3">Unidad</th>
-                  <th class="px-4 py-3">Operador</th>
-                  <th class="px-4 py-3">Fecha</th>
-                  <th class="px-4 py-3">Responsable</th>
-                  <th class="px-4 py-3">Taller</th>
+                  <th class="hidden px-4 py-3 md:table-cell">Operador</th>
+                  <th class="hidden px-4 py-3 md:table-cell">Fecha</th>
+                  <th class="hidden px-4 py-3 md:table-cell">Responsable</th>
+                  <th class="hidden px-4 py-3 md:table-cell">Taller</th>
                   <th class="px-4 py-3">Estatus</th>
                   <th class="px-4 py-3 text-right">Acciones</th>
                 </tr>
@@ -1325,7 +1342,7 @@
       }
     }
 
-    const state = { user: null, role: null, reports: [], allReports: [], appliedFilters: { from: '', to: '', unit: '', operator: '', type: 'todos' }, lastTotal: 0, tableSignature: '', windowDays: 30, pageSize: 50, page: 1, reportesTab: 'checklist', prefiltroEstatusOT: '', prefiltroOtAntesDe: '', historyCursor: null, historyLoaded: false, historyExhausted: false, hitLimit: false, syncWatermark: null, operacionesSensibles: false, rankingSemanal: false };
+    const state = { user: null, role: null, reports: [], allReports: [], appliedFilters: { from: '', to: '', unit: '', operator: '', type: 'todos' }, lastTotal: 0, tableSignature: '', windowDays: 30, pageSize: 50, page: 1, reportesTab: 'checklist', prefiltroEstatusOT: '', prefiltroOtAntesDe: '', filtroRapidoOT: 'activas', busquedaOT: '', ordenOT: 'recientes', historyCursor: null, historyLoaded: false, historyExhausted: false, hitLimit: false, syncWatermark: null, operacionesSensibles: false, rankingSemanal: false };
     const VENTANA_PASO_DIAS = 30;
     const LIMITE_PAGINA_REPORTES = 250;
     const LIMITE_VENTANA_REPORTES = 1500;
@@ -4552,6 +4569,90 @@
     }
 
     // CARGA DE ÓRDENES DE TRABAJO DESDE FIRESTORE
+    const FILTROS_RAPIDOS_OT = {
+      activas: { etiqueta: 'Activas', estatus: ['NUEVA', 'ASIGNADA', 'EN PROCESO', 'PENDIENTE REFACCION'] },
+      nuevas: { etiqueta: 'Nuevas', estatus: ['NUEVA'] },
+      proceso: { etiqueta: 'En Proceso', estatus: ['ASIGNADA', 'EN PROCESO'] },
+      refaccion: { etiqueta: 'Pend. Refacción', estatus: ['PENDIENTE REFACCION'] },
+      cerradas: { etiqueta: 'Cerradas', estatus: ['TERMINADA', 'CERRADA'] },
+      todas: { etiqueta: 'Todas', estatus: null }
+    };
+    const ORDEN_ESTATUS_OT = ['NUEVA', 'ASIGNADA', 'EN PROCESO', 'PENDIENTE REFACCION', 'TERMINADA', 'CERRADA'];
+    const CLASES_CHIP_OT = 'rounded-full border px-3 py-1.5 text-xs font-black transition';
+    const CLASES_CHIP_OT_ACTIVO = 'border-[#7c2d12] bg-[#7c2d12] text-white dark:border-orange-600 dark:bg-orange-600';
+    const CLASES_CHIP_OT_INACTIVO = 'border-[#7c2d12] bg-white text-[#7c2d12] hover:bg-orange-50 dark:border-orange-400 dark:bg-slate-900 dark:text-orange-300 dark:hover:bg-slate-800';
+
+    function pasaFiltroRapidoOT(orden, clave) {
+      const estatus = FILTROS_RAPIDOS_OT[clave]?.estatus;
+      if (!estatus) return true;
+      return estatus.includes(sinAcentos(orden?.estatus || 'NUEVA'));
+    }
+
+    function textoBuscableOT(orden) {
+      const partes = [
+        window.etiquetasOT.folioOrden(orden), orden?.unidad, orden?.unidad_busqueda, orden?.tractoAsociado,
+        orden?.tolva1, orden?.dolly, orden?.componente, orden?.sistema, orden?.descripcion_falla,
+        orden?.comentarios_operador, orden?.comentarios_ejecutor
+      ];
+      [orden?.payload?.fallas, orden?.fallas_detalle].forEach((lista) => {
+        if (!Array.isArray(lista)) return;
+        lista.forEach((falla) => {
+          if (falla && typeof falla === 'object') {
+            partes.push(falla.sistema, falla.componente, falla.itemReportado, falla.itemOficial, falla.descripcion, falla.economico_componente);
+          }
+        });
+      });
+      return sinAcentos(partes.filter(Boolean).join(' '));
+    }
+
+    // Acepta "OT-587", "ot587", "14129" o "frenos"; compara también sin signos para tolerar guiones.
+    function coincideBusquedaOT(orden, busqueda) {
+      const tokens = sinAcentos(busqueda).split(/\s+/).filter(Boolean);
+      if (!tokens.length) return true;
+      const texto = textoBuscableOT(orden);
+      const compacto = texto.replace(/[^A-Z0-9]/g, '');
+      return tokens.every((token) => texto.includes(token) || compacto.includes(token.replace(/[^A-Z0-9]/g, '')));
+    }
+
+    function ordenarOTs(lista, criterio) {
+      const folioNumerico = (orden) => Number(window.etiquetasOT.folioOrden(orden).replace(/\D/g, '')) || 0;
+      const rankEstatus = (orden) => {
+        const indice = ORDEN_ESTATUS_OT.indexOf(sinAcentos(orden?.estatus || 'NUEVA'));
+        return indice === -1 ? ORDEN_ESTATUS_OT.length : indice;
+      };
+      return [...lista].sort((a, b) => (criterio === 'estatus'
+        ? rankEstatus(a) - rankEstatus(b) || folioNumerico(b) - folioNumerico(a)
+        : (Date.parse(b.fecha_apertura || '') || 0) - (Date.parse(a.fecha_apertura || '') || 0)));
+    }
+
+    function aplicarFiltrosRapidosOT(lista) {
+      const filtradas = lista.filter((orden) =>
+        pasaFiltroRapidoOT(orden, state.filtroRapidoOT) && coincideBusquedaOT(orden, state.busquedaOT)
+      );
+      return ordenarOTs(filtradas, state.ordenOT);
+    }
+
+    function actualizarFiltrosRapidosOT(lista) {
+      document.querySelectorAll('[data-filtro-ot]').forEach((boton) => {
+        const clave = boton.dataset.filtroOt;
+        const activo = clave === state.filtroRapidoOT;
+        boton.className = `${CLASES_CHIP_OT} ${activo ? CLASES_CHIP_OT_ACTIVO : CLASES_CHIP_OT_INACTIVO}`;
+        boton.setAttribute('aria-pressed', String(activo));
+        const conteo = boton.querySelector('[data-conteo-ot]');
+        if (conteo) conteo.textContent = String(lista.filter((orden) => pasaFiltroRapidoOT(orden, clave)).length);
+      });
+      const buscador = $('buscadorOT');
+      if (buscador && buscador.value !== state.busquedaOT) buscador.value = state.busquedaOT;
+      const selectOrden = $('ordenarOT');
+      if (selectOrden) selectOrden.value = state.ordenOT;
+    }
+
+    function mensajeSinOTsFiltradas() {
+      const etiqueta = FILTROS_RAPIDOS_OT[state.filtroRapidoOT]?.etiqueta || 'Todas';
+      const busqueda = state.busquedaOT ? ` que coincidan con "${escapeHtml(state.busquedaOT)}"` : '';
+      return `No hay órdenes de trabajo en "${escapeHtml(etiqueta)}"${busqueda}.`;
+    }
+
     async function cargarOrdenes(forzar = false) {
       const tbody = $('tabla-ordenes-body');
       if (!tbody) return;
@@ -4567,6 +4668,7 @@
         let ordenesFiltradas = ordenes.filter((orden) => coincideFiltroGlobal(orden, {
           unit: 'unidad', operator: 'operador', date: 'fecha_apertura'
         }));
+        const ordenesGlobales = ordenesFiltradas;
 
         const prefiltroEstatus = String(state.prefiltroEstatusOT || '').trim();
         const prefiltroAntesDe = String(state.prefiltroOtAntesDe || '').trim();
@@ -4590,6 +4692,8 @@
         }
 
         if (prefiltroEstatus) {
+          state.filtroRapidoOT = prefiltroNorm === 'ABIERTAS' || prefiltroNorm === 'ABIERTAS_ARRASTRE' ? 'activas' : 'todas';
+          state.busquedaOT = '';
           if (prefiltroNorm === 'ABIERTAS') {
             ordenesFiltradas = ordenesFiltradas.filter((orden) =>
               !ESTATUS_REALIZADA.has(sinAcentos(orden?.estatus || ''))
@@ -4620,6 +4724,9 @@
           state.prefiltroOtAntesDe = '';
         }
 
+        actualizarFiltrosRapidosOT(ordenesGlobales);
+        ordenesFiltradas = aplicarFiltrosRapidosOT(ordenesFiltradas);
+
         const idsAbiertosVisibles = new Set(
           ordenesFiltradas
             .filter((orden) => !ESTATUS_REALIZADA.has(sinAcentos(orden?.estatus || 'NUEVA')))
@@ -4641,7 +4748,7 @@
               ? 'No hay órdenes de trabajo abiertas de meses anteriores.'
               : (prefiltroEstatus
                 ? `No hay órdenes de trabajo con estatus ${escapeHtml(prefiltroEstatus)}.`
-                : 'No hay órdenes de trabajo registradas.'));
+                : (state.filtroRapidoOT !== 'todas' || state.busquedaOT ? mensajeSinOTsFiltradas() : 'No hay órdenes de trabajo registradas.')));
           tbody.innerHTML = `<tr><td colspan="${colSpanOrdenes}" class="px-4 py-6 text-center font-bold text-slate-500">${mensajeVacio}</td></tr>`;
           actualizarEstadoSeleccionOTs();
           return;
@@ -4669,12 +4776,12 @@
                 ? `<input type="checkbox" class="chk-ot-abierta h-4 w-4 cursor-pointer accent-[#294936]" data-ot-id="${escapeHtml(otIdStr)}" ${selectedOtIds.has(otIdStr) ? 'checked' : ''} aria-label="Seleccionar ${escapeHtml(String(folioOt))}">`
                 : ''}
             </td>
-            <td class="px-4 py-3 font-black text-[#7c2d12]">${escapeHtml(String(folioOt))}${orden.prioridad === 'maxima' ? '<span class="ml-2 rounded bg-red-100 px-2 py-1 text-xs text-red-700">Prioridad máxima</span>' : ''}</td>
-            <td class="px-4 py-3">${escapeHtml(String(unidad))}</td>
-            <td class="px-4 py-3 truncate max-w-[150px]">${escapeHtml(String(operador))}</td>
-            <td class="px-4 py-3">${escapeHtml(String(fecha))}</td>
-            <td class="px-4 py-3 truncate max-w-[150px]">${escapeHtml(String(responsable))}</td>
-            <td class="px-4 py-3 truncate max-w-[130px]">${escapeHtml(String(taller))}</td>
+            <td class="px-4 py-3 font-black text-[#7c2d12]">${escapeHtml(String(folioOt))}${orden.prioridad === 'maxima' ? '<span class="ml-2 rounded bg-red-100 px-2 py-1 text-xs text-red-700">Prioridad máxima</span>' : ''}<p class="mt-1 text-[11px] font-semibold leading-snug text-slate-500 break-words md:hidden dark:text-slate-400">${escapeHtml(String(fecha))} · ${escapeHtml(String(operador))} · ${escapeHtml(String(responsable))} · ${escapeHtml(String(taller))}</p></td>
+            <td class="px-4 py-3 font-bold">${escapeHtml(String(unidad))}</td>
+            <td class="hidden px-4 py-3 truncate max-w-[150px] md:table-cell">${escapeHtml(String(operador))}</td>
+            <td class="hidden px-4 py-3 md:table-cell">${escapeHtml(String(fecha))}</td>
+            <td class="hidden px-4 py-3 truncate max-w-[150px] md:table-cell">${escapeHtml(String(responsable))}</td>
+            <td class="hidden px-4 py-3 truncate max-w-[130px] md:table-cell">${escapeHtml(String(taller))}</td>
             <td class="px-4 py-3">
               <select data-ot-id="${escapeHtml(otIdStr)}" class="ot-status-select btn-accion-admin rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-bold text-slate-700 outline-none focus:border-[#7c2d12] ${state.role === 'admin' ? '' : 'hidden'}">
                 <option value="NUEVA" ${estatus === 'NUEVA' ? 'selected' : ''}>NUEVA</option>
@@ -4796,6 +4903,27 @@
         actualizarEstadoSeleccionOTs();
       }
     }
+
+    document.querySelectorAll('[data-filtro-ot]').forEach((boton) => {
+      boton.addEventListener('click', () => {
+        state.filtroRapidoOT = boton.dataset.filtroOt;
+        cargarOrdenes();
+      });
+    });
+
+    let temporizadorBusquedaOT = null;
+    $('buscadorOT')?.addEventListener('input', (event) => {
+      clearTimeout(temporizadorBusquedaOT);
+      temporizadorBusquedaOT = setTimeout(() => {
+        state.busquedaOT = event.target.value.trim();
+        cargarOrdenes();
+      }, 150);
+    });
+
+    $('ordenarOT')?.addEventListener('change', (event) => {
+      state.ordenOT = event.target.value;
+      cargarOrdenes();
+    });
 
     const CAMPOS_SEGUIMIENTO = ['electromecanico', 'proveedor_externo', 'supervisor_mantenimiento', 'fecha_realizacion', 'kilometraje', 'comentarios_ejecutor', 'comentarios_operador'];
     let ordenEnSeguimiento = null;
@@ -5392,6 +5520,7 @@
                   <span class="text-slate-500">Fecha: <strong>${escapeHtml(reg.fechaRealizacion)}</strong></span>
                 </div>
                 <p class="mt-1 text-slate-700"><strong>OT abierta:</strong> ${escapeHtml(item.orden.sistema || 'General')} · ${escapeHtml(item.orden.descripcion_falla || '')}</p>
+                ${item.advertencia ? `<p class="mt-1 rounded border border-amber-300 bg-amber-100 px-2 py-1 font-bold text-amber-900 dark:border-amber-700 dark:bg-amber-950/70 dark:text-amber-300">${escapeHtml(item.advertencia)}</p>` : ''}
                 <p class="mt-0.5 text-slate-600"><strong>Ejecutor:</strong> ${escapeHtml(reg.mecanico || item.orden.electromecanico || 'Sin especificar')}${reg.supervisor ? ` · <strong>Sup.:</strong> ${escapeHtml(reg.supervisor)}` : ''}</p>
                 ${reg.comentariosEjecutor ? `<p class="mt-0.5 italic text-slate-600">“${escapeHtml(reg.comentariosEjecutor)}”</p>` : ''}
                 ${reg.evidencia ? `<p class="mt-0.5 text-slate-500"><strong>Evidencia:</strong> ${escapeHtml(reg.evidencia)}</p>` : ''}

@@ -555,3 +555,87 @@ test('planearImportacionCierresOT omite limpiezas de tolva pero no trabajos mec�
   assert.equal(plan.totales.omitidas, 1);
   assert.deepEqual(plan.crearOTDirecta.map((item) => item.indice), [1, 2]);
 });
+
+test('no empata OT por palabra genérica cuando el sistema del JSON no coincide', () => {
+  const ordenes = [
+    {
+      id: 'ot-base',
+      folio_ot: 601,
+      unidad: '14132',
+      estatus: 'EN PROCESO',
+      sistema: 'ELÉCTRICO',
+      descripcion_falla: 'Tracto 14132 | ELÉCTRICO: Base de batería floja',
+      fecha_apertura: '2026-11-20T15:00:00Z'
+    }
+  ];
+  const plan = planearImportacionCierresOT({
+    ordenesAbiertas: ordenes,
+    ahora: '2026-11-28T01:30:00Z',
+    registros: [
+      // Sistema FRENOS no coincide con la OT eléctrica aunque la palabra "base" sí aparezca
+      { unidad: '14132', palabrasClave: ['base'], sistemas: ['FRENOS'], fechaRealizacion: '2026-11-27' },
+      // Sin sistema, una palabra genérica sola no basta para empatar
+      { unidad: '14132', palabrasClave: ['base'], fechaRealizacion: '2026-11-27' }
+    ]
+  });
+  assert.equal(plan.cerrarOT.length, 0);
+  assert.equal(plan.sinCoincidencia.length, 2);
+
+  const coincidePorSistema = planearImportacionCierresOT({
+    ordenesAbiertas: ordenes,
+    ahora: '2026-11-28T01:30:00Z',
+    registros: [{ unidad: '14132', palabrasClave: ['base'], sistemas: ['ELECTRICO'], fechaRealizacion: '2026-11-27' }]
+  });
+  assert.equal(coincidePorSistema.cerrarOT.length, 1);
+  assert.equal(coincidePorSistema.cerrarOT[0].orden.id, 'ot-base');
+});
+
+test('OT multi-falla o con sistemas ajenos queda desmarcada por defecto con advertencia', () => {
+  const ordenes = [
+    {
+      id: 'ot-multi',
+      folio_ot: 700,
+      unidad: '14200',
+      estatus: 'NUEVA',
+      sistema: 'FRENOS',
+      descripcion_falla: 'Tracto 14200 | FRENOS: Fuga de aire en cámara',
+      fecha_apertura: '2026-11-22T15:00:00Z',
+      payload: {
+        fallas: [
+          { sistema: 'FRENOS', itemReportado: 'Fuga de aire en cámara' },
+          { sistema: 'SUSPENSIÓN', itemReportado: 'Ballesta rota' },
+          { sistema: 'ELÉCTRICO', itemReportado: 'Luz trasera fundida' },
+          { sistema: 'MOTOR', itemReportado: 'Fuga de aceite' }
+        ]
+      }
+    },
+    {
+      id: 'ot-simple',
+      folio_ot: 701,
+      unidad: '14201',
+      estatus: 'NUEVA',
+      sistema: 'FRENOS',
+      descripcion_falla: 'Tracto 14201 | FRENOS: Fuga de aire en cámara',
+      fecha_apertura: '2026-11-22T15:00:00Z',
+      payload: { fallas: [{ sistema: 'FRENOS', itemReportado: 'Fuga de aire en cámara' }] }
+    }
+  ];
+  const plan = planearImportacionCierresOT({
+    ordenesAbiertas: ordenes,
+    ahora: '2026-11-28T01:30:00Z',
+    registros: [
+      { unidad: '14200', palabrasClave: ['fuga de aire'], sistemas: ['FRENOS'], fechaRealizacion: '2026-11-27' },
+      { unidad: '14201', palabrasClave: ['fuga de aire'], sistemas: ['FRENOS'], fechaRealizacion: '2026-11-27' }
+    ]
+  });
+
+  assert.equal(plan.cerrarOT.length, 2);
+  const [multi, simple] = plan.cerrarOT;
+  assert.equal(multi.orden.id, 'ot-multi');
+  assert.equal(multi.multiFalla, true);
+  assert.equal(multi.seleccionadaPorDefecto, false);
+  assert.match(multi.advertencia, /^⚠️ OT multi-falla: revisar antes de cerrar$/);
+  assert.equal(simple.orden.id, 'ot-simple');
+  assert.equal(simple.seleccionadaPorDefecto, true);
+  assert.equal(simple.advertencia, '');
+});

@@ -211,16 +211,53 @@ function dividirSistemas(texto) {
     .filter(Boolean);
 }
 
+// Coincide por tokens completos (no por subcadena): "base" no empata con "basemento" ni "sistema base" sin el token.
+function sistemaCoincide(buscado, candidato) {
+  if (!buscado || !candidato) return false;
+  if (buscado === candidato) return true;
+  const tokensCandidato = (candidato.match(/[a-z0-9]+/g) || []).map(singularBasico);
+  const tokensBuscado = (buscado.match(/[a-z0-9]+/g) || []).map(singularBasico);
+  return tokensBuscado.length > 0 && tokensBuscado.every((token) => tokensCandidato.includes(token));
+}
+
 function coincideSistema(sistemasBuscados, sistemasCandidato) {
   const buscados = sistemasBuscados.map(normalizarTextoSimple).filter(Boolean);
   const candidatos = sistemasCandidato.flatMap(dividirSistemas);
-  const coincidencias = [];
-  for (const buscado of buscados) {
-    if (candidatos.some((cand) => cand === buscado || cand.includes(buscado) || buscado.includes(cand))) {
-      coincidencias.push(buscado);
-    }
+  return buscados.filter((buscado) => candidatos.some((cand) => sistemaCoincide(buscado, cand)));
+}
+
+// Palabras demasiado cortas o ambiguas: no bastan por sí solas para empatar una OT.
+const PALABRAS_GENERICAS = new Set([
+  'base', 'general', 'falla', 'fallas', 'unidad', 'equipo', 'servicio',
+  'revision', 'reparacion', 'cambio', 'ajuste', 'mantenimiento'
+]);
+
+function esPalabraGenerica(palabra) {
+  const normalizada = normalizarTextoSimple(palabra);
+  return normalizada.length < 3 || PALABRAS_GENERICAS.has(normalizada);
+}
+
+function sistemasAjenosDeOrden(orden, sistemasRegistro) {
+  const buscados = sistemasRegistro.map(normalizarTextoSimple).filter(Boolean);
+  const sistemasOrden = [orden?.sistema];
+  if (Array.isArray(orden?.payload?.fallas)) {
+    orden.payload.fallas.forEach((falla) => {
+      if (falla && typeof falla === 'object') sistemasOrden.push(falla.sistema);
+    });
   }
-  return coincidencias;
+  const candidatos = new Set(sistemasOrden.flatMap(dividirSistemas));
+  return [...candidatos].filter((candidato) => !buscados.some((buscado) => sistemaCoincide(buscado, candidato)));
+}
+
+function contarFallasDistintas(orden) {
+  const fallas = Array.isArray(orden?.payload?.fallas)
+    ? orden.payload.fallas.filter((falla) => falla && typeof falla === 'object')
+    : [];
+  if (!fallas.length) return 1;
+  const firmas = fallas.map((falla) => normalizarTextoSimple(
+    [falla.sistema, falla.componente, falla.itemReportado || falla.itemOficial || falla.descripcion].filter(Boolean).join('|')
+  ));
+  return new Set(firmas).size;
 }
 
 function unidadesDeOrden(orden) {
@@ -283,10 +320,11 @@ function textoBuscableDeGrupo(grupo) {
 }
 
 function evaluarCandidato(registro, textoCandidato, sistemasCandidato) {
-  const keywordsCoincidentes = registro.palabrasClave.filter((kw) => coincidePalabraEnTexto(kw, textoCandidato));
+  const palabras = registro.palabrasClave.filter((kw) => !esPalabraGenerica(kw));
+  const keywordsCoincidentes = palabras.filter((kw) => coincidePalabraEnTexto(kw, textoCandidato));
   const sistemasCoincidentes = coincideSistema(registro.sistemas, sistemasCandidato);
 
-  if (registro.palabrasClave.length > 0) {
+  if (palabras.length > 0) {
     if (!keywordsCoincidentes.length) {
       return { coincide: false, puntaje: 0, keywordsCoincidentes: [], sistemasCoincidentes: [] };
     }
@@ -305,6 +343,8 @@ function evaluarCandidato(registro, textoCandidato, sistemasCandidato) {
 
   return { coincide: false, puntaje: 0, keywordsCoincidentes: [], sistemasCoincidentes: [] };
 }
+
+const ADVERTENCIA_MULTI_FALLA = '⚠️ OT multi-falla: revisar antes de cerrar';
 
 export function planearImportacionCierresOT({
   registros = [],
@@ -381,13 +421,21 @@ export function planearImportacionCierresOT({
       .map((orden) => {
         const evalRes = evaluarCandidato(registro, textoBuscableDeOrden(orden), sistemasDeOrden(orden));
         if (!evalRes.coincide) return null;
+        // Si el JSON especifica sistemas, la OT debe pertenecer a al menos uno de ellos.
+        if (registro.sistemas.length && !evalRes.sistemasCoincidentes.length) return null;
         const esUnidadPrincipal = normalizarUnidadOT(orden.unidad) === registro.unidad;
         const yaReclamada = otsReclamadas.has(String(orden.id));
+        const sistemasAjenos = registro.sistemas.length ? sistemasAjenosDeOrden(orden, registro.sistemas) : [];
+        const fallasDistintas = contarFallasDistintas(orden);
+        const multiFalla = fallasDistintas > 3 || sistemasAjenos.length > 0;
         return {
           orden,
           ...evalRes,
           esUnidadPrincipal,
           yaReclamada,
+          multiFalla,
+          fallasDistintas,
+          sistemasAjenos,
           puntajeTotal: evalRes.puntaje + (esUnidadPrincipal ? 2 : 0) - (yaReclamada ? 5 : 0)
         };
       })
@@ -414,7 +462,11 @@ export function planearImportacionCierresOT({
           palabrasClave: elegida.keywordsCoincidentes,
           sistemas: elegida.sistemasCoincidentes
         },
-        seleccionadaPorDefecto: !duplicadaEnLote,
+        multiFalla: elegida.multiFalla,
+        fallasDistintas: elegida.fallasDistintas,
+        sistemasAjenos: elegida.sistemasAjenos,
+        advertencia: elegida.multiFalla ? ADVERTENCIA_MULTI_FALLA : '',
+        seleccionadaPorDefecto: !duplicadaEnLote && !elegida.multiFalla,
         duplicadaEnLote,
         aviso: duplicadaEnLote
           ? `Esta OT ya coincide con la fila #${filaPrevia} del mismo archivo (desmarcada por defecto para evitar doble cierre).`
