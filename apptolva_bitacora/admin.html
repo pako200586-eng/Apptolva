@@ -1006,6 +1006,21 @@
       </div>
       <form id="segForm" class="space-y-3 p-4">
         <p id="segResumen" class="rounded-md bg-slate-50 p-3 text-sm text-slate-700"></p>
+        <section id="segDivision" class="hidden space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 dark:border-amber-700 dark:bg-amber-950/40" aria-labelledby="segDivisionTitulo">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p id="segDivisionTitulo" class="text-xs font-black uppercase text-amber-900 dark:text-amber-300">Cierre parcial de fallas</p>
+            <div class="flex gap-2">
+              <button type="button" id="btnMarcarTodasFallas" class="rounded-md border border-amber-400 bg-white px-2 py-1 text-xs font-bold text-amber-900 hover:bg-amber-100 dark:bg-slate-900 dark:text-amber-300">Marcar todas</button>
+              <button type="button" id="btnDesmarcarTodasFallas" class="rounded-md border border-amber-400 bg-white px-2 py-1 text-xs font-bold text-amber-900 hover:bg-amber-100 dark:bg-slate-900 dark:text-amber-300">Desmarcar todas</button>
+            </div>
+          </div>
+          <div id="segDivisionLista" class="space-y-1.5"></div>
+          <p id="segDivisionResumen" class="text-xs font-bold text-slate-700 dark:text-slate-300"></p>
+          <p id="segDivisionAviso" class="hidden text-xs font-bold text-amber-900 dark:text-amber-300"></p>
+          <div class="flex justify-end">
+            <button type="button" id="btnDividirFallasOT" class="hidden min-h-11 rounded-md bg-[#7c2d12] px-4 py-2 text-sm font-black text-white hover:bg-[#5f220e] disabled:opacity-60"><i class="fas fa-code-branch mr-2"></i>Cerrar fallas marcadas (dividir)</button>
+          </div>
+        </section>
         <label class="block text-xs font-bold uppercase text-slate-600">Estatus de OT
           <select name="estatus" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-normal normal-case">
             <option value="NUEVA">NUEVA</option>
@@ -1220,6 +1235,7 @@
     import { calcularAlertasSeguridad } from "./js/alertasSeguridad.js";
     import * as pendientesFallas from "./js/pendientesFallas.js";
     import * as importarCierresOT from "./js/importarCierresOT.js";
+    import * as dividirFallasOT from "./js/dividirFallasOT.js";
     import * as dashboardPeriodo from "./js/dashboardPeriodo.js";
     import { CATALOGO_SEMILLA, ESTADOS_EQUIPO, equiposFaltantes, idEquipo, normalizarEconomico, puedeAdministrarCatalogo, validarCatalogo } from "./js/catalogoEquipos.js";
     import * as rankingOperadores from "./js/rankingOperadores.js";
@@ -4902,8 +4918,198 @@
       btnEliminar.disabled = false;
       btnEliminar.classList.toggle('hidden', !importarCierresOT.puedeEliminarOT(auth?.currentUser?.email, state.role));
       $('modalSeguimiento').classList.remove('hidden');$('modalSeguimiento').classList.add('flex');
+      renderBloqueDivisionFallas(orden);
       cargarHistorialOT(orden.id);
     }
+
+    function renderBloqueDivisionFallas(orden) {
+      const lineas = dividirFallasOT.extraerFallasOT(orden?.descripcion_falla || '');
+      const visible = esCorreoSuperAdmin() && state.role === 'admin' && lineas.length >= 2;
+      $('segDivision').classList.toggle('hidden', !visible);
+      $('segDivisionLista').innerHTML = visible
+        ? lineas.map((texto, indice) => `
+            <label class="flex cursor-pointer items-start gap-2 rounded-md border border-amber-200 bg-white px-3 py-2 text-xs text-slate-700 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200">
+              <input type="checkbox" class="chk-falla-seg mt-0.5 h-4 w-4 shrink-0 accent-[#294936]" data-indice="${indice}">
+              <span class="min-w-0 break-words">${escapeHtml(texto)}</span>
+            </label>`).join('')
+        : '';
+      actualizarBloqueDivision();
+    }
+
+    function fallasMarcadasSeg() {
+      return [...document.querySelectorAll('#segDivisionLista .chk-falla-seg:checked')].map((chk) => Number(chk.dataset.indice));
+    }
+
+    function actualizarBloqueDivision() {
+      const total = document.querySelectorAll('#segDivisionLista .chk-falla-seg').length;
+      const marcadas = fallasMarcadasSeg();
+      const todasMarcadas = total > 0 && marcadas.length >= total;
+      $('segDivisionResumen').textContent = `${marcadas.length} marcada(s) · ${total - marcadas.length} quedan pendientes en la OT`;
+      const aviso = $('segDivisionAviso');
+      aviso.textContent = todasMarcadas ? 'Están marcadas todas las fallas: usa el cierre normal de la OT.' : '';
+      aviso.classList.toggle('hidden', !todasMarcadas);
+      $('btnDividirFallasOT').classList.toggle('hidden', marcadas.length === 0 || todasMarcadas);
+    }
+
+    function marcarTodasFallasSeg(valor) {
+      document.querySelectorAll('#segDivisionLista .chk-falla-seg').forEach((chk) => { chk.checked = valor; });
+      actualizarBloqueDivision();
+    }
+
+    async function dividirOrdenEnFallas({ orden, descripcionUsada, division, estatusCierre, datosCierre }) {
+      const otOrigenId = String(orden.id);
+      const refOriginal = doc(db, 'ordenes_trabajo', otOrigenId);
+      const refContador = doc(db, 'sistema', 'contadores');
+      const nuevaId = crypto.randomUUID().replace(/-/g, '');
+      const refNueva = doc(db, 'ordenes_trabajo', nuevaId);
+      const segOrigenId = crypto.randomUUID().replace(/-/g, '');
+      const segNuevaId = crypto.randomUUID().replace(/-/g, '');
+      const refSegOrigen = doc(db, 'ot_seguimiento', segOrigenId);
+      const refSegNueva = doc(db, 'ot_seguimiento', segNuevaId);
+      const fechaActual = new Date().toISOString();
+      const ejecucion = importarCierresOT.construirActualizacionCierreOT({}, datosCierre, { ahora: Date.now() });
+      const indicesMarcados = division.marcadas.map((item) => item.indice);
+      const indicesRestantes = division.restantes.map((item) => item.indice);
+      const usuario = state.user?.email || 'Supervisor (panel)';
+      const sistemasDe = (items) => [...new Set(items.map((item) => dividirFallasOT.sistemaDeFalla(item.texto)).filter(Boolean))].join(' / ');
+
+      return runTransaction(db, async (transaction) => {
+        const origenSnap = await transaction.get(refOriginal);
+        const contadorSnap = await transaction.get(refContador);
+        if (!origenSnap.exists()) throw new Error('La OT ya no existe; recarga la lista.');
+        const actual = origenSnap.data();
+        if (ESTATUS_REALIZADA.has(sinAcentos(actual.estatus || ''))) throw new Error('La OT ya está cerrada; recarga la lista.');
+        if ((actual.descripcion_falla || '') !== descripcionUsada) {
+          throw new Error('La OT cambió mientras la editabas; recárgala antes de dividir.');
+        }
+        const fallasActuales = actual.payload?.fallas;
+        if (!dividirFallasOT.fallasAlineadas(fallasActuales, division.total)) {
+          throw new Error('Las fallas de la OT no coinciden con su descripción; no se puede dividir automáticamente.');
+        }
+
+        const maxFolioLocal = (dashState.ordenes || []).reduce((max, item) => {
+          if (item.tipo_reporte === 'emergencia' || /^EMG-/i.test(String(item.folio_ot || ''))) return max;
+          const folio = Number.parseInt(item.folio_ot, 10);
+          return Number.isFinite(folio) ? Math.max(max, folio) : max;
+        }, 164);
+        const folioGuardado = Math.max(164, Number(contadorSnap.data()?.folio_ot_actual) || 0, Number(contadorSnap.data()?.folio_ot) || 0);
+        const nuevoFolio = Math.max(maxFolioLocal, folioGuardado) + 1;
+        const folioNuevo = window.etiquetasOT.folioOrden({ folio_ot: nuevoFolio });
+        const folioOriginal = window.etiquetasOT.folioOrden(actual);
+
+        const payloadNueva = { ...(actual.payload || {}) };
+        delete payloadNueva.cobertura_falla_keys;
+        const payloadOriginal = { ...(actual.payload || {}) };
+        if (Array.isArray(fallasActuales)) {
+          payloadNueva.fallas = dividirFallasOT.filtrarPorIndices(fallasActuales, indicesMarcados);
+          payloadOriginal.fallas = dividirFallasOT.filtrarPorIndices(fallasActuales, indicesRestantes);
+        }
+
+        transaction.set(refContador, { folio_ot_actual: nuevoFolio }, { merge: true });
+        transaction.set(refNueva, {
+          id: nuevaId,
+          folio_ot: nuevoFolio,
+          ot_origen_folio: actual.folio_ot ?? null,
+          ot_origen_id: otOrigenId,
+          origen: 'DIVISION_FALLAS',
+          unidad: actual.unidad || '',
+          unidad_busqueda: actual.unidad_busqueda || '',
+          unidad_componente: actual.unidad_componente || actual.unidad || '',
+          tractoAsociado: actual.tractoAsociado || '',
+          tolva1: actual.tolva1 || '',
+          dolly: actual.dolly || '',
+          tipo_equipo: actual.tipo_equipo || '',
+          componente: actual.componente || '',
+          operador: actual.operador || 'No especificado',
+          reporte_id: actual.reporte_id || null,
+          folio_checklist: actual.folio_checklist || '',
+          sistema: sistemasDe(division.marcadas) || actual.sistema || '',
+          descripcion_falla: dividirFallasOT.construirDescripcionFallas(division.marcadas.map((item) => item.texto)),
+          estatus: estatusCierre,
+          fecha_apertura: actual.fecha_apertura || fechaActual,
+          fecha_realizacion: ejecucion.fecha_realizacion,
+          electromecanico: ejecucion.electromecanico || '',
+          proveedor_externo: datosCierre.proveedorExterno || '',
+          supervisor_mantenimiento: ejecucion.supervisor_mantenimiento || '',
+          kilometraje: datosCierre.kilometraje || '',
+          comentarios_ejecutor: ejecucion.comentarios_ejecutor || '',
+          comentarios_operador: actual.comentarios_operador || '',
+          payload: payloadNueva,
+          cerrada_at: fechaActual,
+          updated_at: fechaActual
+        });
+        transaction.update(refOriginal, {
+          descripcion_falla: dividirFallasOT.construirDescripcionFallas(division.restantes.map((item) => item.texto)),
+          sistema: sistemasDe(division.restantes) || actual.sistema || '',
+          payload: payloadOriginal,
+          updated_at: fechaActual
+        });
+        transaction.set(refSegOrigen, {
+          id: segOrigenId,
+          ot_id: otOrigenId,
+          accion: 'FALLAS_SEPARADAS',
+          usuario,
+          comentario: `Se cerraron ${division.marcadas.length} falla(s) en ${folioNuevo} (${estatusCierre}). Quedan ${division.restantes.length} falla(s) pendientes en esta OT.`,
+          fecha: fechaActual
+        });
+        transaction.set(refSegNueva, {
+          id: segNuevaId,
+          ot_id: nuevaId,
+          accion: 'CREACIÓN',
+          usuario,
+          comentario: `OT creada al separar ${division.marcadas.length} falla(s) de ${folioOriginal} (${estatusCierre}).`,
+          fecha: fechaActual
+        });
+        return { folioNuevo, folioOriginal, cantidad: division.marcadas.length, restantes: division.restantes.length };
+      });
+    }
+
+    async function dividirOTEnFallas() {
+      const orden = ordenEnSeguimiento;
+      if (!orden || state.role !== 'admin' || !esCorreoSuperAdmin()) return;
+      const form = $('segForm');
+      const estatusCierre = form.elements.estatus.value;
+      if (!ESTATUS_REALIZADA.has(sinAcentos(estatusCierre))) {
+        showToast('Para cerrar la parte marcada, elige TERMINADA o CERRADA en Estatus de OT.');
+        return;
+      }
+      const descripcionUsada = orden.descripcion_falla || '';
+      const division = dividirFallasOT.dividirFallasOT(descripcionUsada, fallasMarcadasSeg());
+      if (!division.valido) {
+        showToast(division.error);
+        return;
+      }
+      const folio = window.etiquetasOT.folioOrden(orden);
+      if (!window.confirm(`Se creará una OT ${estatusCierre} con ${division.marcadas.length} falla(s) y ${folio} quedará abierta con ${division.restantes.length}. ¿Continuar?`)) return;
+
+      const botones = [$('btnDividirFallasOT'), ...form.querySelectorAll('button[type="submit"]')];
+      botones.forEach((boton) => { boton.disabled = true; });
+      try {
+        const datosCierre = {
+          fechaRealizacion: form.elements.fecha_realizacion.value,
+          mecanico: form.elements.electromecanico.value.trim(),
+          supervisor: form.elements.supervisor_mantenimiento.value,
+          comentariosEjecutor: form.elements.comentarios_ejecutor.value.trim(),
+          proveedorExterno: form.elements.proveedor_externo.value.trim(),
+          kilometraje: form.elements.kilometraje.value.trim(),
+          conservarMecanicoSiVacio: false
+        };
+        const resultado = await dividirOrdenEnFallas({ orden, descripcionUsada, division, estatusCierre, datosCierre });
+        showToast(`${resultado.folioNuevo} creada con ${resultado.cantidad} falla(s); ${resultado.folioOriginal} sigue abierta con ${resultado.restantes}.`);
+        cerrarSeguimiento();
+        await Promise.all([cargarOrdenes(true), cargarFallas(), cargarDashboard(true)]);
+      } catch (error) {
+        console.error('Error al dividir OT:', error);
+        showToast(error.message || 'No se pudo dividir la OT. No se guardó ningún cambio.');
+      } finally {
+        botones.forEach((boton) => { boton.disabled = false; });
+      }
+    }
+
+    $('segDivisionLista').addEventListener('change', actualizarBloqueDivision);
+    $('btnMarcarTodasFallas').addEventListener('click', () => marcarTodasFallasSeg(true));
+    $('btnDesmarcarTodasFallas').addEventListener('click', () => marcarTodasFallasSeg(false));
+    $('btnDividirFallasOT').addEventListener('click', dividirOTEnFallas);
 
     async function eliminarOrdenTrabajo(orden) {
       if (!importarCierresOT.puedeEliminarOT(auth?.currentUser?.email, state.role)) {

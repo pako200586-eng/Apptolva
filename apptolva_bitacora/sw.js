@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v167"; // Incremento de versión para forzar actualización
+const CACHE_VERSION = "v168"; // Incremento de versión para forzar actualización
 const CACHE_NAME = `apptolva-cache-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `apptolva-runtime-${CACHE_VERSION}`;
 
@@ -48,6 +48,7 @@ const OFFLINE_URLS = [
   "./js/pendientesFallas.js",
   "./js/dashboardPeriodo.js",
   "./js/importarCierresOT.js",
+  "./js/dividirFallasOT.js",
   "./js/firmaFalla.js",
   "./js/etiquetasOT.js",
   "./js/generarPDF_OT.js",
