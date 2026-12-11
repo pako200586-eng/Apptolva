@@ -2562,7 +2562,7 @@
 
                 const numeroEmp = extraerNumeroEmpleado(perfil, user.email || '');
                 const opCatalogo = numeroEmp && window.CATALOGO_OPERADORES ? window.CATALOGO_OPERADORES[numeroEmp] : null;
-                const nombreOficial = opCatalogo?.nombre || perfil.nombre || '';
+                const nombreOficial = String(perfil.nombre || '').trim() || opCatalogo?.nombre || '';
 
                 const driverEl = document.getElementById('driverName');
                 const empEl = document.getElementById('employeeNumber');

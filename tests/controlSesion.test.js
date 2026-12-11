@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import {
   TTL_SYNC_PERFIL_OPERADOR_MS,
-  actualizarLicenciaPerfilCache, borrarPerfil, borrarRespaldoReporte, debeSincronizarPerfilOperador,
-  esFechaIsoValida, evaluarEstadoLicenciaOperador, evaluarFechaVigencia, extraerNumeroEmpleado,
+  actualizarLicenciaPerfilCache, borrarPerfil, borrarRespaldoReporte, construirPadronLicenciasAdmin,
+  debeSincronizarPerfilOperador, esCuentaServicioAdmin, esFechaIsoValida, evaluarEstadoLicenciaOperador,
+  evaluarFechaVigencia, extraerNumeroEmpleado, filtrarPadronLicenciasAdmin,
   guardarPerfil, guardarRespaldoReporte, hayTrabajoAnterior,
   intervaloHistorial, leerPerfil, listarRespaldosReportes, normalizarLicencia,
   normalizarUsuarioAcceso, perfilValido, permisosMenu, puedeVerHistorial, registrarEspacio,
@@ -445,7 +446,79 @@ test('index.html, bitacora_master.html y admin.html aplican sync silencioso 24h,
   assert.match(adminHtml, /id="btn-vista-licencias"/);
   assert.match(adminHtml, /id="vista-licencias"/);
   assert.match(adminHtml, /id="modalEditarLicenciaOperador"/);
+  assert.match(adminHtml, /id="editLicenciaRequiere"/);
+  assert.match(adminHtml, /value="fuera_catalogo"/);
+  assert.match(adminHtml, /\['operador', 'master', 'lectura'\]/);
   assert.match(adminHtml, /Sin UID \(cuenta sin migrar\)/);
   assert.match(adminHtml, /disabled title="Este registro no tiene UID en usuarios; no se puede editar"/);
   assert.match(adminHtml, /if \(!esCorreoSuperAdmin\(\) \|\| state\.role !== 'admin'\)/);
+});
+
+test('perfil nominal omar_master@apptolva.com prioriza numero_empleado y nombre y se vincula sin duplicados al padrón de flota', () => {
+  const perfilOmar = perfilValido(
+    {
+      rol: 'lectura',
+      rol_evaluaciones: 'evaluador',
+      uid: 'uid-omar-221948',
+      numero_empleado: '221948',
+      nombre: 'MORALES REYES OMAR IGNACIO',
+      licencia: 'fed-221948',
+      vigenciaLicencia: '2029-03-15'
+    },
+    'omar_master@apptolva.com',
+    'omar_master@apptolva.com'
+  );
+  assert.equal(perfilOmar.rol, 'lectura');
+  assert.equal(perfilOmar.rolEvaluaciones, 'evaluador');
+  assert.equal(perfilOmar.numeroEmpleado, '221948');
+  assert.equal(perfilOmar.nombre, 'MORALES REYES OMAR IGNACIO');
+  assert.equal(perfilOmar.licencia, 'FED-221948');
+  assert.equal(extraerNumeroEmpleado({ numero_empleado: '221948' }, '999999@apptolva.com'), '221948');
+
+  assert.equal(esCuentaServicioAdmin('frank@apptolva.com', 'admin'), true);
+  assert.equal(esCuentaServicioAdmin('mantenimiento@apptolva.com', 'lectura'), true);
+  assert.equal(esCuentaServicioAdmin('vigilancia@apptolva.com', 'lectura'), true);
+  assert.equal(esCuentaServicioAdmin('omar_master@apptolva.com', 'lectura'), false);
+
+  const catalogoOperadores = {
+    '221417': { nombre: 'AMBROSIO SOLIS FRANCISCO ALBERTO', depto: 'TRANSPORTES' },
+    '221948': { nombre: 'MORALES REYES OMAR IGNACIO', depto: 'TRANSPORTES' }
+  };
+  const usuariosDocs = [
+    { id: 'frank@apptolva.com', rol: 'admin', uid: 'uid-frank', nombre: 'FRANK' },
+    { id: 'mantenimiento@apptolva.com', rol: 'lectura', uid: 'uid-mant', nombre: 'MANTENIMIENTO' },
+    { id: 'vigilancia@apptolva.com', rol: 'lectura', uid: 'uid-vig', nombre: 'VIGILANCIA' },
+    { id: 'bascula@apptolva.com', rol: 'lectura', uid: 'uid-oficina', nombre: 'BASCULA PLANTA', activo: true },
+    { id: 'despacho@apptolva.com', rol: 'lectura', uid: 'uid-oficina-req', nombre: 'DESPACHO PATIO', activo: true },
+    { id: '221417@apptolva.com', rol: 'operador', uid: 'uid-221417', numero_empleado: '221417', nombre: 'AMBROSIO SOLIS FRANCISCO ALBERTO', activo: true },
+    { id: 'baja@apptolva.com', rol: 'operador', uid: 'uid-baja', numero_empleado: '99999', nombre: 'OPERADOR BAJA', activo: false, estatus: 'baja' },
+    { id: '221948@apptolva.com', rol: 'operador', numero_empleado: '221948', nombre: 'MORALES REYES OMAR IGNACIO' },
+    { id: 'omar_master@apptolva.com', rol: 'lectura', rol_evaluaciones: 'evaluador', uid: 'uid-omar-221948', numero_empleado: '221948', nombre: 'MORALES REYES OMAR IGNACIO', activo: true }
+  ];
+  const operadoresDocs = [
+    { id: 'uid-omar-221948', licencia: 'LIC-OMAR-1', vigenciaLicencia: '2027-08-01' },
+    { id: 'uid-oficina-req', licencia: '', vigenciaLicencia: '', requiereLicencia: true }
+  ];
+
+  const padron = construirPadronLicenciasAdmin({ usuariosDocs, operadoresDocs, catalogoOperadores });
+  // Excluye frank, mantenimiento, vigilancia y baja; no duplica 221948 y lo vincula a omar_master con UID válido
+  const regs221948 = padron.filter((r) => r.numeroEmpleado === '221948');
+  assert.equal(regs221948.length, 1);
+  assert.equal(regs221948[0].uid, 'uid-omar-221948');
+  assert.equal(regs221948[0].email, 'omar_master@apptolva.com');
+  assert.equal(regs221948[0].licencia, 'LIC-OMAR-1');
+
+  assert.equal(padron.some((r) => /frank|mantenimiento|vigilancia|baja/i.test(r.email)), false);
+
+  const hoy = new Date(2026, 11, 10);
+  const vistaTodos = filtrarPadronLicenciasAdmin(padron, { filtroEstado: 'todos', ahora: hoy });
+  // Flota principal: 221417, 221948 y despacho@apptolva.com (requiereLicencia: true) => 3
+  assert.equal(vistaTodos.totalFlota, 3);
+  assert.equal(vistaTodos.sinCapturarFlota, 2); // 221417 y despacho@
+  assert.equal(vistaTodos.fueraCatalogoCount, 1); // bascula@
+  assert.equal(vistaTodos.filas.some((r) => r.email === 'bascula@apptolva.com'), false);
+
+  const vistaOficina = filtrarPadronLicenciasAdmin(padron, { filtroEstado: 'fuera_catalogo', ahora: hoy });
+  assert.equal(vistaOficina.filas.length, 1);
+  assert.equal(vistaOficina.filas[0].email, 'bascula@apptolva.com');
 });

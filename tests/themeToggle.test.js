@@ -213,7 +213,7 @@ test('admin.html incluye botón de tema junto a Actualizar, script temprano y es
   assert.match(html, /html\.dark\s+\.panel-card/);
 
   const sw = readFileSync(new URL('../apptolva_bitacora/sw.js', import.meta.url), 'utf8');
-assert.match(sw, /const CACHE_VERSION = "v169";/);
+  assert.match(sw, /const CACHE_VERSION = "v169";/);
   assert.match(sw, /"\.\/js\/themeToggle\.js"/);
 });
 

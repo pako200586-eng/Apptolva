@@ -571,6 +571,7 @@
               <option value="sin_capturar">Sin capturar</option>
               <option value="por_vencer">Por vencer (≤30 días)</option>
               <option value="vencida">Vencidas</option>
+              <option value="fuera_catalogo">Fuera de catálogo / Oficina</option>
             </select>
             <p id="licencias-estado" role="status" class="text-xs font-bold text-slate-500"></p>
           </div>
@@ -1267,6 +1268,10 @@
         <label class="block text-xs font-bold uppercase text-slate-600">Vigencia de Licencia
           <input id="editLicenciaVigencia" type="date" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 text-sm font-normal">
         </label>
+        <label class="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700">
+          <input id="editLicenciaRequiere" type="checkbox" class="h-4 w-4 accent-[#294936]">
+          <span>Requiere licencia (incluir en padrón principal de flota)</span>
+        </label>
         <p id="editLicenciaError" role="alert" class="hidden rounded-md bg-red-50 px-3 py-2 text-xs font-bold text-red-700"></p>
         <div class="flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-3">
           <button type="button" id="editLicenciaCancelar" class="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50">Cancelar</button>
@@ -1298,7 +1303,12 @@
       runTransaction,
       onSnapshot
     } from "./js/firebase-sdk.js";
-    import { evaluarEstadoLicenciaOperador, normalizarLicencia } from "./js/controlSesion.js";
+    import {
+      construirPadronLicenciasAdmin,
+      evaluarEstadoLicenciaOperador,
+      filtrarPadronLicenciasAdmin,
+      normalizarLicencia
+    } from "./js/controlSesion.js";
     import { claveAgrupacionEquipo, clavePosibleDuplicado, coberturaFallaReporte, crearFirmaFalla, crearFirmasFalla, detalleFallaReporte, estadoFallaReporte, firmasEquivalentesPosicion, idCoberturaFalla, indexarCoberturasFalla, indiceOrdenesFalla, separarSistemasFalla } from "./js/firmaFalla.js";
     import { calcularAlertasSeguridad } from "./js/alertasSeguridad.js";
     import * as pendientesFallas from "./js/pendientesFallas.js";
@@ -7112,7 +7122,7 @@
     const licenciasState = { registros: [], syncedAt: null, cargando: false };
 
     function claveCacheLicenciasAdmin() {
-      return `apptolva_admin_licencias_v1_${firebaseConfig.projectId}`;
+      return `apptolva_admin_licencias_v2_${firebaseConfig.projectId}`;
     }
 
     function leerCacheLicenciasAdmin() {
@@ -7157,29 +7167,18 @@
     function renderLicenciasOperadores() {
       const cuerpo = $('tabla-licencias-body');
       if (!cuerpo) return;
-      const queryTxt = String($('licencias-buscar')?.value || '').trim().toUpperCase();
+      const busqueda = String($('licencias-buscar')?.value || '');
       const filtroEstado = $('licencias-filtro-estado')?.value || 'todos';
+      const { filas, totalFlota, sinCapturarFlota, fueraCatalogoCount } = filtrarPadronLicenciasAdmin(
+        licenciasState.registros,
+        { filtroEstado, busqueda }
+      );
 
-      const filas = licenciasState.registros
-        .map((reg) => ({
-          ...reg,
-          estadoInfo: evaluarEstadoLicenciaOperador(reg.licencia, reg.vigenciaLicencia)
-        }))
-        .filter((reg) => {
-          if (filtroEstado !== 'todos' && reg.estadoInfo.estado !== filtroEstado) return false;
-          if (!queryTxt) return true;
-          return String(reg.nombre || '').toUpperCase().includes(queryTxt)
-            || String(reg.numeroEmpleado || '').toUpperCase().includes(queryTxt);
-        })
-        .sort((a, b) => String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es-MX'));
-
-      const total = licenciasState.registros.length;
-      const sinCap = licenciasState.registros.filter((r) => evaluarEstadoLicenciaOperador(r.licencia, r.vigenciaLicencia).estado === 'sin_capturar').length;
       const syncTxt = licenciasState.syncedAt
         ? `Última actualización: ${new Date(licenciasState.syncedAt).toLocaleString('es-MX')}`
         : 'Sin sincronizar';
       if ($('licencias-resumen')) {
-        $('licencias-resumen').textContent = `${total} operadores · ${sinCap} sin capturar · ${syncTxt}`;
+        $('licencias-resumen').textContent = `${totalFlota} operadores de flota · ${sinCapturarFlota} sin capturar · ${fueraCatalogoCount} fuera de catálogo · ${syncTxt}`;
       }
 
       if (!filas.length) {
@@ -7192,6 +7191,11 @@
         const indicadorSinUid = uidValido
           ? ''
           : '<span class="mt-1 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-700 dark:text-slate-300">Sin UID (cuenta sin migrar)</span>';
+        const indicadorExtra = !reg.enPadronFlota && reg.requiereLicencia
+          ? '<span class="mt-1 ml-1 inline-block rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-800 dark:bg-sky-950/70 dark:text-sky-300">Requiere licencia</span>'
+          : (!reg.enVistaPrincipal
+            ? '<span class="mt-1 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-700 dark:text-slate-300">Oficina / Fuera de catálogo</span>'
+            : '');
         const botonEditar = uidValido
           ? `<button type="button" data-editar-licencia-uid="${escapeHtml(reg.uid)}" class="rounded-md bg-[#7c2d12] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#5f220e]">Editar</button>`
           : `<button type="button" disabled title="Este registro no tiene UID en usuarios; no se puede editar" class="cursor-not-allowed rounded-md border border-slate-300 bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-400 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-500">Editar</button>`;
@@ -7200,7 +7204,7 @@
           <td class="px-4 py-2.5 font-black text-slate-700">${escapeHtml(reg.numeroEmpleado || '—')}</td>
           <td class="px-4 py-2.5">
             <div class="font-bold text-slate-800">${escapeHtml(reg.nombre || 'Sin nombre')}</div>
-            ${indicadorSinUid}
+            <div class="flex flex-wrap gap-1">${indicadorSinUid}${indicadorExtra}</div>
           </td>
           <td class="px-4 py-2.5 font-mono text-xs font-bold">${escapeHtml(reg.licencia || '—')}</td>
           <td class="px-4 py-2.5 text-xs">${escapeHtml(reg.vigenciaLicencia || '—')}</td>
@@ -7239,64 +7243,17 @@
       try {
         const [snapOperadores, snapUsuarios] = await Promise.all([
           getDocsFromServer(collection(db, 'operadores')),
-          getDocsFromServer(fsQuery(collection(db, 'usuarios'), fsWhere('rol', 'in', ['operador', 'master'])))
+          getDocsFromServer(fsQuery(collection(db, 'usuarios'), fsWhere('rol', 'in', ['operador', 'master', 'lectura'])))
         ]);
 
-        const opsPorUid = new Map();
-        snapOperadores.forEach((d) => {
-          opsPorUid.set(d.id, d.data() || {});
+        const operadoresDocs = snapOperadores.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+        const usuariosDocs = snapUsuarios.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+
+        licenciasState.registros = construirPadronLicenciasAdmin({
+          usuariosDocs,
+          operadoresDocs,
+          catalogoOperadores: window.CATALOGO_OPERADORES || {}
         });
-
-        const porEmpleado = new Map();
-        const uidsProcesados = new Set();
-
-        snapUsuarios.forEach((d) => {
-          const u = d.data() || {};
-          if (u.activo === false || u.estatus === 'baja') return;
-          const uid = typeof u.uid === 'string' && u.uid.trim() ? u.uid.trim() : '';
-          const matchCorreo = String(d.id || '').match(/^(\d+)@apptolva\.com$/i);
-          const numeroEmpleado = String(u.numero_empleado || (matchCorreo ? matchCorreo[1] : '') || '').trim();
-          const opDoc = uid ? (opsPorUid.get(uid) || {}) : {};
-          if (uid) uidsProcesados.add(uid);
-
-          const registro = {
-            uid,
-            numeroEmpleado: numeroEmpleado || String(opDoc.numeroEmpleado || '').trim(),
-            nombre: String(u.nombre || opDoc.nombre || window.CATALOGO_OPERADORES?.[numeroEmpleado]?.nombre || d.id).trim(),
-            licencia: normalizarLicencia(opDoc.licencia || ''),
-            vigenciaLicencia: String(opDoc.vigenciaLicencia || '').trim()
-          };
-          const clave = registro.numeroEmpleado || uid || d.id;
-          porEmpleado.set(clave, registro);
-        });
-
-        for (const [uid, opDoc] of opsPorUid.entries()) {
-          if (uidsProcesados.has(uid)) continue;
-          const num = String(opDoc.numeroEmpleado || '').trim();
-          const clave = num || uid;
-          const existente = porEmpleado.get(clave);
-          porEmpleado.set(clave, {
-            uid,
-            numeroEmpleado: num || existente?.numeroEmpleado || '',
-            nombre: String(opDoc.nombre || existente?.nombre || 'Operador').trim(),
-            licencia: normalizarLicencia(opDoc.licencia || existente?.licencia || ''),
-            vigenciaLicencia: String(opDoc.vigenciaLicencia || existente?.vigenciaLicencia || '').trim()
-          });
-        }
-
-        Object.entries(window.CATALOGO_OPERADORES || {}).forEach(([num, info]) => {
-          if (!porEmpleado.has(num)) {
-            porEmpleado.set(num, {
-              uid: '',
-              numeroEmpleado: num,
-              nombre: String(info?.nombre || '').trim(),
-              licencia: '',
-              vigenciaLicencia: ''
-            });
-          }
-        });
-
-        licenciasState.registros = [...porEmpleado.values()];
         licenciasState.syncedAt = new Date().toISOString();
         guardarCacheLicenciasAdmin();
         renderLicenciasOperadores();
@@ -7322,6 +7279,7 @@
       $('editLicenciaOperadorInfo').textContent = `${registro.numeroEmpleado ? '#' + registro.numeroEmpleado + ' · ' : ''}${registro.nombre}`;
       $('editLicenciaNumero').value = registro.licencia || '';
       $('editLicenciaVigencia').value = registro.vigenciaLicencia || '';
+      if ($('editLicenciaRequiere')) $('editLicenciaRequiere').checked = registro.requiereLicencia === true;
       $('editLicenciaError').textContent = '';
       $('editLicenciaError').classList.add('hidden');
       $('modalEditarLicenciaOperador').classList.remove('hidden');
@@ -7335,6 +7293,18 @@
       modal.classList.add('hidden');
       modal.classList.remove('flex');
     }
+
+    window.addEventListener('apptolva-catalogo-operadores', () => {
+      if (!licenciasState.registros.length) return;
+      const catalogo = window.CATALOGO_OPERADORES || {};
+      licenciasState.registros.forEach((reg) => {
+        if (reg.numeroEmpleado && Object.hasOwn(catalogo, reg.numeroEmpleado)) {
+          reg.enPadronFlota = true;
+          reg.enVistaPrincipal = true;
+        }
+      });
+      renderLicenciasOperadores();
+    });
 
     $('btn-licencias-actualizar')?.addEventListener('click', () => cargarLicenciasOperadores(true));
     $('licencias-buscar')?.addEventListener('input', renderLicenciasOperadores);
@@ -7364,6 +7334,7 @@
 
       const licencia = normalizarLicencia($('editLicenciaNumero').value);
       const vigenciaLicencia = String($('editLicenciaVigencia').value || '').trim();
+      const requiereLicencia = Boolean($('editLicenciaRequiere')?.checked);
       const btnGuardar = $('editLicenciaGuardar');
       btnGuardar.disabled = true;
       errorEl.classList.add('hidden');
@@ -7375,11 +7346,14 @@
           nombre: actual.nombre || '',
           licencia,
           vigenciaLicencia,
+          requiereLicencia,
           updatedAt: serverTimestamp()
         }, { merge: true });
 
         actual.licencia = licencia;
         actual.vigenciaLicencia = vigenciaLicencia;
+        actual.requiereLicencia = requiereLicencia;
+        actual.enVistaPrincipal = Boolean(actual.enPadronFlota || licencia || requiereLicencia);
         guardarCacheLicenciasAdmin();
         renderLicenciasOperadores();
         cerrarModalEditarLicencia();

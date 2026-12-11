@@ -1017,4 +1017,70 @@ test('reglas de operadores/{userId} permiten captura del operador, listado exclu
     setDoc(doc(op2.db, 'operadores', uid2), { nombre: 'OTRO NOMBRE', vigenciaLicencia: '2030-01-01' }, { merge: true }),
     { code: 'permission-denied' }
   );
+
+  // 6. Cuenta nominal con rol 'lectura' (omar_master@apptolva.com) y campo admin-only requiereLicencia
+  const omarApp = initializeClientApp({ apiKey: 'demo-api-key', projectId: proyecto }, `lic-omar-${appId}`);
+  const omarAuth = getAuth(omarApp);
+  connectAuthEmulator(omarAuth, `http://${authEmulatorHost}`, { disableWarnings: true });
+  const omarDb = getFirestore(omarApp);
+  connectFirestoreEmulator(omarDb, firestoreAddress.hostname, firestoreAddress.port);
+  const omarEmail = 'omar_master@apptolva.com';
+  let omarUid = '';
+  try {
+    const { user: omarUser } = await createUserWithEmailAndPassword(omarAuth, omarEmail, 'Emulator123!');
+    omarUid = omarUser.uid;
+    await licAdminDb.collection('usuarios').doc(omarEmail).set({
+      rol: 'lectura',
+      rol_evaluaciones: 'evaluador',
+      uid: omarUid,
+      numero_empleado: '221948',
+      nombre: 'MORALES REYES OMAR IGNACIO',
+      activo: true,
+      estatus: 'activo'
+    });
+
+    // Omar crea su propio registro de licencia en operadores/{omarUid}
+    await setDoc(doc(omarDb, 'operadores', omarUid), {
+      licencia: 'LIC-OMAR-221948',
+      vigenciaLicencia: '2024-02-01',
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+    assert.equal((await getDoc(doc(omarDb, 'operadores', omarUid))).get('licencia'), 'LIC-OMAR-221948');
+
+    // Omar NO puede leer otro documento ni escribir requiereLicencia
+    await assert.rejects(getDoc(doc(omarDb, 'operadores', uid1)), { code: 'permission-denied' });
+    await assert.rejects(
+      setDoc(doc(omarDb, 'operadores', omarUid), { requiereLicencia: true }, { merge: true }),
+      { code: 'permission-denied' }
+    );
+
+    // frank@apptolva.com sí puede activar requiereLicencia (boolean) y rechaza tipo no booleano
+    await setDoc(doc(frank.db, 'operadores', omarUid), {
+      uid: omarUid,
+      numeroEmpleado: '221948',
+      nombre: 'MORALES REYES OMAR IGNACIO',
+      requiereLicencia: true,
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+    assert.equal((await getDoc(doc(frank.db, 'operadores', omarUid))).get('requiereLicencia'), true);
+    await assert.rejects(
+      setDoc(doc(frank.db, 'operadores', omarUid), { requiereLicencia: 'si' }, { merge: true }),
+      { code: 'permission-denied' }
+    );
+
+    // Tras edición de admin con requiereLicencia, Omar puede renovar su vigencia vencida
+    await setDoc(doc(omarDb, 'operadores', omarUid), {
+      vigenciaLicencia: '2030-05-01',
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+    assert.equal((await getDoc(doc(omarDb, 'operadores', omarUid))).get('vigenciaLicencia'), '2030-05-01');
+  } finally {
+    if (omarUid) {
+      await licAdminDb.collection('operadores').doc(omarUid).delete().catch(() => {});
+      await licAdminAuth.deleteUser(omarUid).catch(() => {});
+    }
+    await licAdminDb.collection('usuarios').doc(omarEmail).delete().catch(() => {});
+    await terminate(omarDb);
+    await deleteClientApp(omarApp);
+  }
 });
