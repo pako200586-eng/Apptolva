@@ -45,6 +45,10 @@ service cloud.firestore {
       return isAdmin() && request.auth.token.email.lower() == 'frank@apptolva.com';
     }
 
+    function isLicenciasOwner() {
+      return isAdmin() && request.auth.token.email.lower() == 'frank@apptolva.com';
+    }
+
     // Keep evaluation access independent from usuarios/{email}.rol (panel role).
     function isEmailPasswordUser() {
       return signedIn()
@@ -311,7 +315,7 @@ service cloud.firestore {
       return d.keys().hasAll(['id', 'owner_uid', 'report_type', 'created_at', 'payload'])
         && d.keys().hasOnly([
           'id', 'owner_uid', 'folio', 'folio_provisional', 'report_type', 'unit_id',
-          'driver_name', 'employee_number', 'license', 'empresa', 'puntos_intermedios',
+          'driver_name', 'employee_number', 'license', 'vigencia_licencia', 'empresa', 'puntos_intermedios',
           'hora_salida', 'hora_llegada', 'shift_start_hour', 'priority', 'sync_status',
           'payload', 'created_at', 'updated_at', 'synced_at', 'device_id', 'auditoria',
           'turnoCerrado', 'server_created_at', 'server_updated_at', 'folio_definitivo',
@@ -328,6 +332,7 @@ service cloud.firestore {
         && optionalReportString(d, 'driver_name', 200)
         && optionalReportString(d, 'employee_number', 40)
         && optionalReportString(d, 'license', 100)
+        && optionalReportString(d, 'vigencia_licencia', 40)
         && optionalReportString(d, 'empresa', 200)
         && optionalReportString(d, 'puntos_intermedios', 2000)
         && optionalReportString(d, 'hora_salida', 40)
@@ -347,10 +352,56 @@ service cloud.firestore {
     }
 
     match /usuarios/{email} {
-      allow get: if signedIn()
-        && request.auth.token.firebase.sign_in_provider == 'password'
-        && request.auth.token.email.lower() == email;
-      allow list, create, update, delete: if false;
+      allow get: if isLicenciasOwner()
+        || (signedIn()
+          && request.auth.token.firebase.sign_in_provider == 'password'
+          && request.auth.token.email.lower() == email);
+      allow list: if isLicenciasOwner();
+      allow create, update, delete: if false;
+    }
+
+    function isValidLicenciaField(d) {
+      return !('licencia' in d)
+        || (d.licencia is string && d.licencia.size() <= 40);
+    }
+
+    function isValidVigenciaLicenciaField(d) {
+      return !('vigenciaLicencia' in d)
+        || (d.vigenciaLicencia is string
+          && (d.vigenciaLicencia == '' || d.vigenciaLicencia.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
+    }
+
+    function isValidOperadorLicenciaPayload(d) {
+      return isValidLicenciaField(d)
+        && isValidVigenciaLicenciaField(d)
+        && (!('updatedAt' in d) || d.updatedAt is timestamp);
+    }
+
+    function validAdminOperadorLicencia(userId) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['uid', 'numeroEmpleado', 'nombre', 'licencia', 'vigenciaLicencia', 'updatedAt'])
+        && (!('uid' in d) || (d.uid is string && d.uid == userId))
+        && (!('numeroEmpleado' in d) || (d.numeroEmpleado is string && d.numeroEmpleado.size() <= 30))
+        && (!('nombre' in d) || (d.nombre is string && d.nombre.size() <= 200))
+        && isValidOperadorLicenciaPayload(d);
+    }
+
+    match /operadores/{userId} {
+      allow get: if isLicenciasOwner()
+        || (isPasswordRouteUser() && request.auth.uid == userId);
+      allow list: if isLicenciasOwner();
+      allow create: if (isLicenciasOwner() && validAdminOperadorLicencia(userId))
+        || (isPasswordRouteUser()
+          && request.auth.uid == userId
+          && request.resource.data.keys().hasOnly(['licencia', 'vigenciaLicencia', 'updatedAt'])
+          && request.resource.data.keys().hasAny(['licencia', 'vigenciaLicencia'])
+          && isValidOperadorLicenciaPayload(request.resource.data));
+      allow update: if (isLicenciasOwner() && validAdminOperadorLicencia(userId))
+        || (isPasswordRouteUser()
+          && request.auth.uid == userId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['licencia', 'vigenciaLicencia', 'updatedAt'])
+          && isValidOperadorLicenciaPayload(request.resource.data));
+      allow delete: if false;
     }
 
     match /ordenes_trabajo/{otId} {

@@ -213,7 +213,7 @@ test('admin.html incluye botón de tema junto a Actualizar, script temprano y es
   assert.match(html, /html\.dark\s+\.panel-card/);
 
   const sw = readFileSync(new URL('../apptolva_bitacora/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /const CACHE_VERSION = "v168";/);
+assert.match(sw, /const CACHE_VERSION = "v169";/);
   assert.match(sw, /"\.\/js\/themeToggle\.js"/);
 });
 
@@ -242,5 +242,5 @@ test('manifest.json y sw.js declaran fondo neutro y capturas claro/oscuro con di
 
   assert.equal(formFactors.has('narrow'), true);
   assert.equal(formFactors.has('wide'), true);
-  assert.match(sw, /const CACHE_VERSION = "v168";/);
+  assert.match(sw, /const CACHE_VERSION = "v169";/);
 });
