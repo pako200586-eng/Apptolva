@@ -47,6 +47,7 @@
             caret-color: #F28B00;
         }
         input::placeholder, textarea::placeholder { color: #9ca3af; opacity: 1; }
+        input:read-only { background-color: #f1f5f9; color: #64748b; }
         input[type="date"], input[type="datetime-local"] { color-scheme: light; }
         #logChart { background: #fff; border-radius: 8px; width: 100%; height: 250px; touch-action: none; }
         .status-btn.active { border-color: #F28B00; background-color: #FFF0DB; box-shadow: 0 4px 6px -1px rgba(242, 139, 0, 0.3); transform: translateY(-2px); font-weight: 800; }
@@ -152,11 +153,16 @@
                 </div>
                 <div><label class="text-xs text-gray-400 block mb-1">No. de empleado</label><input type="text" id="employeeNumber" class="bachoco-input w-full rounded-lg p-2 border border-gray-300 bg-gray-100 font-bold" placeholder="Del catálogo" readonly></div>
                 
-                <div><label class="text-xs text-gray-400 block mb-1">Licencia Federal</label><input type="text" id="license" class="bachoco-input w-full rounded-lg p-2 uppercase border border-gray-300" placeholder="Num. Licencia"></div>
                 <div>
-                    <label class="text-xs text-gray-400 block mb-1">Vigencia Lic.</label>
+                    <label for="license" class="text-xs text-gray-400 block mb-1">Licencia Federal</label>
+                    <input type="text" id="license" maxlength="40" class="bachoco-input w-full rounded-lg p-2 uppercase border border-gray-300" placeholder="Num. Licencia">
+                    <p id="licenseAyuda" class="hidden mt-1 text-[10px] font-medium text-amber-700">Captura este dato una sola vez; se guardará para tus próximos documentos</p>
+                </div>
+                <div>
+                    <label for="licenseExp" class="text-xs text-gray-400 block mb-1">Vigencia Lic.</label>
                     <input type="date" id="licenseExp" class="bachoco-input w-full rounded-lg p-2 text-xs border border-gray-300">
                     <span id="licenseExpBadge" class="hidden mt-1 inline-block text-[10px] font-bold px-2 py-0.5 rounded-full"></span>
+                    <p id="licenseExpAyuda" class="hidden mt-1 text-[10px] font-medium text-amber-700">Captura este dato una sola vez; se guardará para tus próximos documentos</p>
                 </div>
 
                 <div class="col-span-2"><label class="text-xs font-bold text-gray-500 block mb-1">No. Serie Vehicular (VIN)</label>
@@ -406,7 +412,7 @@
         const GPS_TIMEOUT_MS = 8000;
         const GPS_REINTENTOS = 1;
         const GPS_PRECISION_MINIMA_M = 100;
-        const LICENSE_EXP_WARNING_DAYS = 15;
+        const LICENSE_EXP_WARNING_DAYS = 30;
         const OCHO_HORAS_MS = 8 * 60 * 60 * 1000;
         const CUATRO_HORAS_AUX_MS = 4 * 60 * 60 * 1000;
         let ignorarFlushLogs = false;
@@ -566,6 +572,8 @@
                     ['unitId', inp.revUnidad],
                     ['employeeNumber', inp.revEmpleado],
                     ['driverName', inp.revOperador],
+                    ['license', inp.revLicencia],
+                    ['licenseExp', inp.revVigenciaLicencia],
                     ['origin', inp.revOrigen],
                     ['destination', inp.revDestino],
                     ['kmInicio', inp.revKm]
@@ -606,8 +614,11 @@
             }
             const hoy = new Date();
             hoy.setHours(0, 0, 0, 0);
-            const fechaExp = new Date(val + "T00:00:00");
-            const diasRestantes = Math.ceil((fechaExp - hoy) / (1000 * 60 * 60 * 24));
+            const matchFecha = String(val).trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+            const fechaExp = matchFecha
+                ? new Date(Number(matchFecha[1]), Number(matchFecha[2]) - 1, Number(matchFecha[3]))
+                : new Date(val + "T00:00:00");
+            const diasRestantes = Math.round((fechaExp - hoy) / (1000 * 60 * 60 * 24));
 
             badge.classList.remove('hidden');
             if (diasRestantes < 0) {
@@ -696,7 +707,7 @@
                 selectCatalogOperator(savedNumber);
             }
             driverNameInput.addEventListener('input', () => {
-                if (applyingCatalogOperator) return;
+                if (applyingCatalogOperator || driverNameInput.readOnly) return;
                 employeeNumberInput.value = "";
                 employeeNumberInput.dispatchEvent(new Event('input', { bubbles: true }));
                 driverNameInput.classList.remove('border-green-400', 'bg-green-50');
@@ -1034,12 +1045,14 @@
             guardarLocal();
             actualizarFirmasUI();
             window.generarFolioFirebase?.();
+            window.aplicarPerfilOperadorBitacora?.();
             setTimeout(() => { ignorarFlushLogs = false; }, 300);
         }
 
         // Cierre blindado: valida Permiso SCT, Km Fin y Firma del Conductor, descarga el PDF y limpia para nuevo turno.
         window.terminarTurno48h = async function() {
             if (turnoEnProceso) return;
+            window.persistirLicenciaOperadorBitacora?.();
             if (!getSelectedCatalogOperator()) {
                 alert("⚠️ Selecciona al operador del catálogo oficial antes de finalizar el turno.");
                 return;
@@ -1748,6 +1761,7 @@
         };
 
         window.generarPDFSeguro = async function() {
+            window.persistirLicenciaOperadorBitacora?.();
             const selectedOperator = getSelectedCatalogOperator();
             if (!selectedOperator) {
                 alert("⚠️ Selecciona al operador del catálogo oficial antes de generar el PDF.");
@@ -2084,9 +2098,12 @@
                 unitId: document.getElementById('unitId').value.trim(),
                 plates: document.getElementById('plates').value || "",
                 driverName: operator?.nombre || "",
+                nombre: operator?.nombre || "",
                 employeeNumber: operator?.numero || "",
-                license: document.getElementById('license').value.trim(),
+                license: document.getElementById('license').value.trim().toUpperCase(),
+                licencia: document.getElementById('license').value.trim().toUpperCase(),
                 licenseExp: document.getElementById('licenseExp')?.value || "",
+                vigenciaLicencia: document.getElementById('licenseExp')?.value || "",
                 brandModel: document.getElementById('brandModel')?.value || "",
                 mode: document.getElementById('mode')?.value || "",
                 permisoSCT: document.getElementById('permisoSCT')?.value || "",
@@ -2140,6 +2157,7 @@
 
         window.generarQRSeguro = async function() {
             if (typeof QRCode === 'undefined') { alert("⚠️ Módulo QR no disponible."); return; }
+            window.persistirLicenciaOperadorBitacora?.();
             const payload = buildBitacoraPayload();
             const missing = validateBitacoraPayload(payload);
 
@@ -2249,7 +2267,7 @@
         import { getAuth, onAuthStateChanged } from "./js/firebase-sdk.js";
         import { iniciarSincronizacionOperadores } from "./js/sincronizarOperadores.js";
         import { crearObservadorFolio } from "./js/observadorFolio.js";
-        import { leerPerfil, validarEspacio } from "./js/controlSesion.js";
+        import { actualizarLicenciaPerfilCache, esFechaIsoValida, evaluarFechaVigencia, extraerNumeroEmpleado, leerPerfil, normalizarLicencia, validarEspacio } from "./js/controlSesion.js";
       
         const firebaseConfig = getFirebaseConfig();
 
@@ -2414,7 +2432,8 @@
                     unit_id: payload.unitId || "",
                     driver_name: payload.driverName || "",
                     employee_number: payload.employeeNumber || "",
-                    license: payload.license || "",
+                    license: payload.license || payload.licencia || "",
+                    vigencia_licencia: payload.vigenciaLicencia || payload.licenseExp || "",
                     empresa: "BACHOCO",
                     puntos_intermedios: payload.puntosIntermedios || "",
                     hora_salida: payload.horaSalida || "",
@@ -2521,8 +2540,143 @@
                 }
             };
 
+            const CLASES_READONLY_BITACORA = ['bg-slate-100', 'text-slate-500', 'cursor-not-allowed'];
+            let perfilBitacoraActivo = null;
+
+            function aplicarReadOnlyBitacora(el, bloquear) {
+                if (!el) return;
+                el.readOnly = bloquear;
+                if (bloquear) {
+                    el.classList.add(...CLASES_READONLY_BITACORA);
+                } else {
+                    el.classList.remove(...CLASES_READONLY_BITACORA);
+                }
+            }
+
+            window.aplicarPerfilOperadorBitacora = function() {
+                const user = auth.currentUser;
+                if (!uidAutorizado || !user || user.isAnonymous || !perfilBitacoraActivo) return;
+
+                const perfil = leerPerfil(localStorage, firebaseConfig.projectId, user.uid) || perfilBitacoraActivo;
+                perfilBitacoraActivo = perfil;
+
+                const numeroEmp = extraerNumeroEmpleado(perfil, user.email || '');
+                const opCatalogo = numeroEmp && window.CATALOGO_OPERADORES ? window.CATALOGO_OPERADORES[numeroEmp] : null;
+                const nombreOficial = String(perfil.nombre || '').trim() || opCatalogo?.nombre || '';
+
+                const driverEl = document.getElementById('driverName');
+                const empEl = document.getElementById('employeeNumber');
+                const licEl = document.getElementById('license');
+                const vigEl = document.getElementById('licenseExp');
+                const ayudaLic = document.getElementById('licenseAyuda');
+                const ayudaVig = document.getElementById('licenseExpAyuda');
+                const listaOps = document.getElementById('listaOperadoresNOM087');
+
+                if (listaOps) listaOps.classList.add('hidden');
+
+                if (driverEl) {
+                    driverEl.classList.remove('border-green-400', 'bg-green-50');
+                    aplicarReadOnlyBitacora(driverEl, true);
+                    if (nombreOficial && driverEl.value !== nombreOficial) {
+                        driverEl.value = nombreOficial;
+                        driverEl.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
+                    if (nombreOficial) {
+                        try { localStorage.setItem('nombreOperadorActual', nombreOficial); } catch (e) {}
+                    }
+                }
+                if (empEl) {
+                    aplicarReadOnlyBitacora(empEl, true);
+                    if (numeroEmp && empEl.value !== numeroEmp) {
+                        empEl.value = numeroEmp;
+                        empEl.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
+                }
+                if (licEl) {
+                    if (perfil.licencia) {
+                        aplicarReadOnlyBitacora(licEl, true);
+                        if (licEl.value !== perfil.licencia) {
+                            licEl.value = perfil.licencia;
+                            licEl.dispatchEvent(new Event('input', { bubbles: true }));
+                        }
+                        if (ayudaLic) ayudaLic.classList.add('hidden');
+                    } else {
+                        aplicarReadOnlyBitacora(licEl, false);
+                        if (ayudaLic) ayudaLic.classList.remove('hidden');
+                    }
+                }
+                if (vigEl) {
+                    const vigPerfil = perfil.vigenciaLicencia || '';
+                    const evalVig = evaluarFechaVigencia(vigPerfil);
+                    if (vigPerfil && !evalVig.vencida) {
+                        aplicarReadOnlyBitacora(vigEl, true);
+                        if (vigEl.value !== vigPerfil) {
+                            vigEl.value = vigPerfil;
+                            vigEl.dispatchEvent(new Event('input', { bubbles: true }));
+                        }
+                        if (ayudaVig) ayudaVig.classList.add('hidden');
+                    } else if (vigPerfil && evalVig.vencida) {
+                        aplicarReadOnlyBitacora(vigEl, false);
+                        if (!vigEl.value) {
+                            vigEl.value = vigPerfil;
+                            vigEl.dispatchEvent(new Event('input', { bubbles: true }));
+                        }
+                        if (ayudaVig) {
+                            ayudaVig.textContent = 'Tu licencia está vencida; actualiza la fecha tras renovarla';
+                            ayudaVig.classList.remove('hidden');
+                        }
+                    } else {
+                        aplicarReadOnlyBitacora(vigEl, false);
+                        if (ayudaVig) {
+                            ayudaVig.textContent = 'Captura este dato una sola vez; se guardará para tus próximos documentos';
+                            ayudaVig.classList.remove('hidden');
+                        }
+                    }
+                }
+                if (typeof window.actualizarSemaforoLicencia === 'function') window.actualizarSemaforoLicencia();
+                if (typeof window.actualizarNombreOperadorUI === 'function') window.actualizarNombreOperadorUI();
+            };
+
+            window.persistirLicenciaOperadorBitacora = function() {
+                const user = auth.currentUser;
+                if (!uidAutorizado || !user || user.isAnonymous || user.uid !== uidAutorizado) return;
+                const actual = leerPerfil(localStorage, firebaseConfig.projectId, user.uid) || perfilBitacoraActivo;
+                if (!actual) return;
+
+                const licNorm = normalizarLicencia(document.getElementById('license')?.value || '');
+                const vigRaw = String(document.getElementById('licenseExp')?.value || '').trim();
+                const vigNorm = esFechaIsoValida(vigRaw) ? vigRaw : '';
+
+                const cambiosCache = {};
+                const cambiosFirestore = {};
+                if (licNorm && licNorm !== (actual.licencia || '')) {
+                    cambiosCache.licencia = licNorm;
+                    cambiosFirestore.licencia = licNorm;
+                }
+                if (vigNorm && vigNorm !== (actual.vigenciaLicencia || '')) {
+                    cambiosCache.vigenciaLicencia = vigNorm;
+                    cambiosFirestore.vigenciaLicencia = vigNorm;
+                }
+                if (!Object.keys(cambiosFirestore).length) return;
+
+                const actualizado = actualizarLicenciaPerfilCache(localStorage, firebaseConfig.projectId, user.uid, cambiosCache);
+                if (actualizado) perfilBitacoraActivo = actualizado;
+
+                setDoc(doc(db, 'operadores', user.uid), {
+                    ...cambiosFirestore,
+                    updatedAt: serverTimestamp()
+                }, { merge: true }).catch((error) => {
+                    console.warn('No se pudo sincronizar la licencia desde bitácora:', error);
+                });
+                window.aplicarPerfilOperadorBitacora();
+            };
+
+            window.addEventListener('apptolva-catalogo-operadores', () => window.aplicarPerfilOperadorBitacora());
+            document.addEventListener('reset', () => setTimeout(() => window.aplicarPerfilOperadorBitacora(), 0));
+
             onAuthStateChanged(auth, (user) => {
                 uidAutorizado = null;
+                perfilBitacoraActivo = null;
                 window.apptolvaRutaActiva = false;
                 document.body.classList.add('auth-pending');
                 if (uidObservado !== (user?.uid || null)) {
@@ -2533,6 +2687,7 @@
                     window.location.replace('./index.html');
                     return;
                 }
+                let perfilCargado = null;
                 try {
                     if (user.isAnonymous) {
                         if (sessionStorage.getItem(`apptolva_legacy_${firebaseConfig.projectId}`) !== user.uid) {
@@ -2540,7 +2695,8 @@
                         }
                     } else {
                         validarEspacio(localStorage, firebaseConfig.projectId, user);
-                        if (!leerPerfil(localStorage, firebaseConfig.projectId, user.uid)) {
+                        perfilCargado = leerPerfil(localStorage, firebaseConfig.projectId, user.uid);
+                        if (!perfilCargado) {
                             throw new Error('El perfil no está disponible en este dispositivo.');
                         }
                     }
@@ -2550,9 +2706,11 @@
                     return;
                 }
                 uidAutorizado = user.uid;
+                perfilBitacoraActivo = perfilCargado;
                 window.apptolvaRutaActiva = true;
                 document.body.classList.remove('auth-pending');
                 sincronizarDesdeChecklist();
+                window.aplicarPerfilOperadorBitacora();
                 window.generarFolioFirebase();
                 if (user) {
                     sincronizarCierresPendientes();

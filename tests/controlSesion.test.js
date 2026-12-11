@@ -3,8 +3,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import {
-  borrarPerfil, borrarRespaldoReporte, guardarPerfil, guardarRespaldoReporte, hayTrabajoAnterior,
-  intervaloHistorial, leerPerfil, listarRespaldosReportes, normalizarUsuarioAcceso, perfilValido, permisosMenu, puedeVerHistorial, registrarEspacio,
+  TTL_SYNC_PERFIL_OPERADOR_MS,
+  actualizarLicenciaPerfilCache, borrarPerfil, borrarRespaldoReporte, construirPadronLicenciasAdmin,
+  debeSincronizarPerfilOperador, esCuentaServicioAdmin, esFechaIsoValida, evaluarEstadoLicenciaOperador,
+  evaluarFechaVigencia, extraerNumeroEmpleado, filtrarPadronLicenciasAdmin,
+  guardarPerfil, guardarRespaldoReporte, hayTrabajoAnterior,
+  intervaloHistorial, leerPerfil, listarRespaldosReportes, normalizarLicencia,
+  normalizarUsuarioAcceso, perfilValido, permisosMenu, puedeVerHistorial, registrarEspacio,
   validarEntrada, validarEspacio
 } from '../apptolva_bitacora/js/controlSesion.js';
 
@@ -361,4 +366,159 @@ test('evaluacion_apptolva.html acota sus onSnapshot con limit() y libera listene
   // Cierre de sesión -> libera los 2 activos
   context.stopHistorySync();
   assert.equal(unsubsCalled, 4);
+});
+
+test('helpers de licencia normalizan, validan fechas y calculan semáforo de 30 días y sync de 24h', () => {
+  assert.equal(normalizarLicencia('  abc-123  45 '), 'ABC-123 45');
+  assert.equal(esFechaIsoValida('2026-12-31'), true);
+  assert.equal(esFechaIsoValida('2026-02-30'), false);
+  assert.equal(esFechaIsoValida('31/12/2026'), false);
+
+  assert.equal(extraerNumeroEmpleado({ numeroEmpleado: '221417' }), '221417');
+  assert.equal(extraerNumeroEmpleado({}, '221948@apptolva.com'), '221948');
+
+  const hoy = new Date(2026, 11, 10); // 2026-12-10
+  assert.equal(evaluarEstadoLicenciaOperador('', '2027-01-01', hoy).estado, 'sin_capturar');
+  assert.equal(evaluarEstadoLicenciaOperador('LIC-1', '', hoy).estado, 'sin_capturar');
+  assert.equal(evaluarEstadoLicenciaOperador('LIC-1', '2026-12-09', hoy).estado, 'vencida');
+  assert.equal(evaluarEstadoLicenciaOperador('LIC-1', '2026-12-10', hoy).estado, 'por_vencer');
+  assert.equal(evaluarEstadoLicenciaOperador('LIC-1', '2027-01-09', hoy).estado, 'por_vencer');
+  assert.equal(evaluarEstadoLicenciaOperador('LIC-1', '2027-01-10', hoy).estado, 'vigente');
+  assert.equal(evaluarFechaVigencia('2027-01-09', hoy).diasRestantes, 30);
+
+  const ahora = Date.parse('2026-12-10T12:00:00Z');
+  assert.equal(debeSincronizarPerfilOperador({ rol: 'operador', nombre: 'A' }, ahora), true);
+  assert.equal(debeSincronizarPerfilOperador({ rol: 'operador', nombre: 'A', licenciaSyncAt: ahora - 1000 }, ahora), false);
+  assert.equal(debeSincronizarPerfilOperador({ rol: 'operador', nombre: 'A', licenciaSyncAt: ahora - TTL_SYNC_PERFIL_OPERADOR_MS - 1 }, ahora), true);
+
+  const s = storage();
+  const base = perfilValido({ rol: 'operador', nombre: 'JUAN', numero_empleado: '221417' });
+  guardarPerfil(s, 'staging', 'uid-1', base);
+  const actualizado = actualizarLicenciaPerfilCache(s, 'staging', 'uid-1', {
+    licencia: '  fed-999 ',
+    vigenciaLicencia: '2028-05-01',
+    licenciaSyncAt: ahora
+  });
+  assert.equal(actualizado.licencia, 'FED-999');
+  assert.equal(actualizado.vigenciaLicencia, '2028-05-01');
+  assert.equal(leerPerfil(s, 'staging', 'uid-1').licencia, 'FED-999');
+});
+
+test('checklistPdf.js incluye nombre, licencia y vigencia en el PDF generado', async () => {
+  globalThis.self = globalThis;
+  await import('../apptolva_bitacora/js/jspdf.min.js');
+  const checklistPdfSrc = readFileSync(new URL('../apptolva_bitacora/js/checklistPdf.js', import.meta.url), 'utf8');
+  const ctx = vm.createContext({ window: { jspdf: globalThis.jspdf }, jspdf: globalThis.jspdf, console });
+  ctx.globalThis = ctx;
+  vm.runInContext(checklistPdfSrc, ctx);
+  const pdf = ctx.generarPdfChecklist({
+    folio: 'F-900',
+    unitId: '14120',
+    driverName: 'AMBROSIO SOLIS FRANCISCO',
+    employeeNumber: '221417',
+    licencia: 'LIC-FED-777',
+    vigenciaLicencia: '2029-06-15',
+    checklistData: [{ id: 'tracto', titulo: 'TRACTO', categorias: [] }]
+  });
+  const contenido = pdf.output();
+  assert.match(contenido, /AMBROSIO SOLIS FRANCISCO/);
+  assert.match(contenido, /LIC-FED-777/);
+  assert.match(contenido, /2029-06-15/);
+});
+
+test('index.html, bitacora_master.html y admin.html aplican sync silencioso 24h, bloqueo y control exclusivo', () => {
+  const indexHtml = readFileSync(new URL('../apptolva_bitacora/index.html', import.meta.url), 'utf8');
+  assert.match(indexHtml, /id="revLicencia"/);
+  assert.match(indexHtml, /id="revVigenciaLicencia"/);
+  assert.match(indexHtml, /id="btn-actualizar-datos-operador"/);
+  assert.match(indexHtml, /Captura este dato una sola vez; se guardará para tus próximos documentos/);
+  assert.match(indexHtml, /async function sincronizarLicenciaOperadorMenu/);
+  assert.match(indexHtml, /try\s*\{\s*const snapOp = await getDocFromServer\(doc\(db,\s*'operadores',\s*user\.uid\)\)/);
+  assert.match(indexHtml, /Sync silencioso de perfil omitido por red inestable/);
+
+  const bitacoraHtml = readFileSync(new URL('../apptolva_bitacora/bitacora_master.html', import.meta.url), 'utf8');
+  assert.match(bitacoraHtml, /const LICENSE_EXP_WARNING_DAYS = 30;/);
+  assert.match(bitacoraHtml, /window\.aplicarPerfilOperadorBitacora/);
+  assert.match(bitacoraHtml, /window\.persistirLicenciaOperadorBitacora/);
+  assert.match(bitacoraHtml, /vigencia_licencia:\s*payload\.vigenciaLicencia/);
+
+  const adminHtml = readFileSync(new URL('../apptolva_bitacora/admin.html', import.meta.url), 'utf8');
+  assert.match(adminHtml, /id="btn-vista-licencias"/);
+  assert.match(adminHtml, /id="vista-licencias"/);
+  assert.match(adminHtml, /id="modalEditarLicenciaOperador"/);
+  assert.match(adminHtml, /id="editLicenciaRequiere"/);
+  assert.match(adminHtml, /value="fuera_catalogo"/);
+  assert.match(adminHtml, /\['operador', 'master', 'lectura'\]/);
+  assert.match(adminHtml, /Sin UID \(cuenta sin migrar\)/);
+  assert.match(adminHtml, /disabled title="Este registro no tiene UID en usuarios; no se puede editar"/);
+  assert.match(adminHtml, /if \(!esCorreoSuperAdmin\(\) \|\| state\.role !== 'admin'\)/);
+});
+
+test('perfil nominal omar_master@apptolva.com prioriza numero_empleado y nombre y se vincula sin duplicados al padrón de flota', () => {
+  const perfilOmar = perfilValido(
+    {
+      rol: 'lectura',
+      rol_evaluaciones: 'evaluador',
+      uid: 'uid-omar-221948',
+      numero_empleado: '221948',
+      nombre: 'MORALES REYES OMAR IGNACIO',
+      licencia: 'fed-221948',
+      vigenciaLicencia: '2029-03-15'
+    },
+    'omar_master@apptolva.com',
+    'omar_master@apptolva.com'
+  );
+  assert.equal(perfilOmar.rol, 'lectura');
+  assert.equal(perfilOmar.rolEvaluaciones, 'evaluador');
+  assert.equal(perfilOmar.numeroEmpleado, '221948');
+  assert.equal(perfilOmar.nombre, 'MORALES REYES OMAR IGNACIO');
+  assert.equal(perfilOmar.licencia, 'FED-221948');
+  assert.equal(extraerNumeroEmpleado({ numero_empleado: '221948' }, '999999@apptolva.com'), '221948');
+
+  assert.equal(esCuentaServicioAdmin('frank@apptolva.com', 'admin'), true);
+  assert.equal(esCuentaServicioAdmin('mantenimiento@apptolva.com', 'lectura'), true);
+  assert.equal(esCuentaServicioAdmin('vigilancia@apptolva.com', 'lectura'), true);
+  assert.equal(esCuentaServicioAdmin('omar_master@apptolva.com', 'lectura'), false);
+
+  const catalogoOperadores = {
+    '221417': { nombre: 'AMBROSIO SOLIS FRANCISCO ALBERTO', depto: 'TRANSPORTES' },
+    '221948': { nombre: 'MORALES REYES OMAR IGNACIO', depto: 'TRANSPORTES' }
+  };
+  const usuariosDocs = [
+    { id: 'frank@apptolva.com', rol: 'admin', uid: 'uid-frank', nombre: 'FRANK' },
+    { id: 'mantenimiento@apptolva.com', rol: 'lectura', uid: 'uid-mant', nombre: 'MANTENIMIENTO' },
+    { id: 'vigilancia@apptolva.com', rol: 'lectura', uid: 'uid-vig', nombre: 'VIGILANCIA' },
+    { id: 'bascula@apptolva.com', rol: 'lectura', uid: 'uid-oficina', nombre: 'BASCULA PLANTA', activo: true },
+    { id: 'despacho@apptolva.com', rol: 'lectura', uid: 'uid-oficina-req', nombre: 'DESPACHO PATIO', activo: true },
+    { id: '221417@apptolva.com', rol: 'operador', uid: 'uid-221417', numero_empleado: '221417', nombre: 'AMBROSIO SOLIS FRANCISCO ALBERTO', activo: true },
+    { id: 'baja@apptolva.com', rol: 'operador', uid: 'uid-baja', numero_empleado: '99999', nombre: 'OPERADOR BAJA', activo: false, estatus: 'baja' },
+    { id: '221948@apptolva.com', rol: 'operador', numero_empleado: '221948', nombre: 'MORALES REYES OMAR IGNACIO' },
+    { id: 'omar_master@apptolva.com', rol: 'lectura', rol_evaluaciones: 'evaluador', uid: 'uid-omar-221948', numero_empleado: '221948', nombre: 'MORALES REYES OMAR IGNACIO', activo: true }
+  ];
+  const operadoresDocs = [
+    { id: 'uid-omar-221948', licencia: 'LIC-OMAR-1', vigenciaLicencia: '2027-08-01' },
+    { id: 'uid-oficina-req', licencia: '', vigenciaLicencia: '', requiereLicencia: true }
+  ];
+
+  const padron = construirPadronLicenciasAdmin({ usuariosDocs, operadoresDocs, catalogoOperadores });
+  // Excluye frank, mantenimiento, vigilancia y baja; no duplica 221948 y lo vincula a omar_master con UID válido
+  const regs221948 = padron.filter((r) => r.numeroEmpleado === '221948');
+  assert.equal(regs221948.length, 1);
+  assert.equal(regs221948[0].uid, 'uid-omar-221948');
+  assert.equal(regs221948[0].email, 'omar_master@apptolva.com');
+  assert.equal(regs221948[0].licencia, 'LIC-OMAR-1');
+
+  assert.equal(padron.some((r) => /frank|mantenimiento|vigilancia|baja/i.test(r.email)), false);
+
+  const hoy = new Date(2026, 11, 10);
+  const vistaTodos = filtrarPadronLicenciasAdmin(padron, { filtroEstado: 'todos', ahora: hoy });
+  // Flota principal: 221417, 221948 y despacho@apptolva.com (requiereLicencia: true) => 3
+  assert.equal(vistaTodos.totalFlota, 3);
+  assert.equal(vistaTodos.sinCapturarFlota, 2); // 221417 y despacho@
+  assert.equal(vistaTodos.fueraCatalogoCount, 1); // bascula@
+  assert.equal(vistaTodos.filas.some((r) => r.email === 'bascula@apptolva.com'), false);
+
+  const vistaOficina = filtrarPadronLicenciasAdmin(padron, { filtroEstado: 'fuera_catalogo', ahora: hoy });
+  assert.equal(vistaOficina.filas.length, 1);
+  assert.equal(vistaOficina.filas[0].email, 'bascula@apptolva.com');
 });

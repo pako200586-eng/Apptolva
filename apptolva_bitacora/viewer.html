@@ -264,8 +264,8 @@
             y += 8;
             row("OPERADOR:", (data.driverName || "") + (data.employeeNumber ? ` (No. ${data.employeeNumber})` : ""), 14, 181);
             y += 8;
-            row("LICENCIA:", data.license || "", 14, 60);
-            row("VIG. LICENCIA:", data.licenseExp || "", 76, 60);
+            row("LICENCIA:", data.license || data.licencia || "", 14, 60);
+            row("VIG. LICENCIA:", data.licenseExp || data.vigenciaLicencia || "", 76, 60);
             row("TIPO DE CARGA:", data.tipoCarga || "", 138, 57);
             y += 8;
             row("ORIGEN:", data.origin || "", 14, 60);
@@ -412,7 +412,7 @@
             insertarFirmaSegura(doc, data.signatureOp, 35, y, 40, 18);
             doc.setFontSize(7); doc.text("FIRMA CONDUCTOR", 55, y + 23, { align: "center" });
             doc.setFontSize(5); doc.text(data.driverName || "", 55, y + 26, { align: "center" });
-            doc.text("Lic. Federal: " + (data.license || ""), 55, y + 29, { align: "center" });
+            doc.text("Lic. Federal: " + (data.license || data.licencia || ""), 55, y + 29, { align: "center" });
 
             doc.line(120, y + 20, 170, y + 20);
             insertarFirmaSegura(doc, data.signatureSup, 125, y, 40, 18);
@@ -606,8 +606,13 @@
                 reportType: stored.report_type || payload.reportType,
                 createdAt: stored.created_at || payload.createdAt,
                 unitId: stored.unit_id || payload.unitId,
-                driverName: stored.driver_name || payload.driverName,
+                driverName: stored.driver_name || payload.driverName || payload.nombre,
+                nombre: payload.nombre || stored.driver_name || payload.driverName || "",
                 employeeNumber: stored.employee_number || payload.employeeNumber,
+                license: stored.license || payload.license || payload.licencia || "",
+                licencia: payload.licencia || stored.license || payload.license || "",
+                licenseExp: stored.vigencia_licencia || payload.licenseExp || payload.vigenciaLicencia || "",
+                vigenciaLicencia: payload.vigenciaLicencia || stored.vigencia_licencia || payload.licenseExp || "",
                 puntosIntermedios: stored.puntos_intermedios || payload.puntosIntermedios || "",
                 horaSalida: stored.hora_salida || payload.horaSalida || "",
                 horaLlegada: stored.hora_llegada || payload.horaLlegada || "",

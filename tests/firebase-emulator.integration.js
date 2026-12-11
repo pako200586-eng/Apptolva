@@ -25,6 +25,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  serverTimestamp,
   setLogLevel,
   setDoc,
   terminate,
@@ -898,4 +899,188 @@ test('cierre, reintento retroactivo y permisos funcionan con los emuladores', as
   );
   await deleteDoc(referenciaAlerta(readerDb));
   assert.equal((await getDoc(referenciaAlerta(readerDb))).exists(), false);
+});
+
+test('reglas de operadores/{userId} permiten captura del operador, listado exclusivo a frank y actualización tras edición de admin', async (t) => {
+  const licAdminApp = initializeAdminApp({
+    credential: cert({
+      project_id: proyecto,
+      client_email: `lic-admin-${appId}@${proyecto}.iam.gserviceaccount.com`,
+      private_key: privateKey.export({ type: 'pkcs8', format: 'pem' })
+    }),
+    projectId: proyecto
+  }, `lic-admin-app-${appId}`);
+  const licAdminAuth = getAdminAuth(licAdminApp);
+  const licAdminDb = getAdminFirestore(licAdminApp);
+
+  const apps = ['op1', 'op2', 'otherAdmin', 'frank'].map((suffix) =>
+    initializeClientApp({ apiKey: 'demo-api-key', projectId: proyecto }, `lic-${suffix}-${appId}`));
+  const clients = apps.map((app) => {
+    const auth = getAuth(app);
+    connectAuthEmulator(auth, `http://${authEmulatorHost}`, { disableWarnings: true });
+    const db = getFirestore(app);
+    connectFirestoreEmulator(db, firestoreAddress.hostname, firestoreAddress.port);
+    return { auth, db };
+  });
+  const emails = [
+    `221417-${appId}@apptolva.com`,
+    `221418-${appId}@apptolva.com`,
+    `lic-admin-${appId}@example.test`,
+    'frank@apptolva.com'
+  ];
+  const users = [];
+  t.after(async () => {
+    for (const user of users) {
+      await licAdminDb.collection('operadores').doc(user.uid).delete();
+      await licAdminAuth.deleteUser(user.uid);
+    }
+    for (const email of emails) await licAdminDb.collection('usuarios').doc(email).delete();
+    for (const client of clients) await terminate(client.db);
+    for (const app of apps) await deleteClientApp(app);
+    await licAdminDb.terminate();
+    await deleteAdminApp(licAdminApp);
+  });
+
+  for (let i = 0; i < 4; i++) {
+    const { user } = await createUserWithEmailAndPassword(clients[i].auth, emails[i], 'Emulator123!');
+    users.push(user);
+    await licAdminDb.collection('usuarios').doc(emails[i]).set({
+      rol: i < 2 ? 'operador' : 'admin',
+      uid: user.uid,
+      activo: true,
+      estatus: 'activo',
+      ...(i < 2 ? { numero_empleado: i === 0 ? '221417' : '221418', nombre: `OPERADOR ${i + 1}` } : { nombre: 'ADMIN' })
+    });
+  }
+
+  const [op1, op2, otherAdmin, frank] = clients;
+  const uid1 = users[0].uid;
+  const uid2 = users[1].uid;
+
+  // 1. Operador crea su propio documento solo con licencia, vigenciaLicencia y updatedAt
+  await setDoc(doc(op1.db, 'operadores', uid1), {
+    licencia: 'LIC-001',
+    vigenciaLicencia: '2028-05-20',
+    updatedAt: serverTimestamp()
+  });
+  assert.equal((await getDoc(doc(op1.db, 'operadores', uid1))).get('licencia'), 'LIC-001');
+
+  // 2. Operador NO puede escribir campos sensibles ni leer/listar documentos ajenos
+  await assert.rejects(
+    setDoc(doc(op1.db, 'operadores', uid1), { rol: 'admin', licencia: 'LIC-001' }, { merge: true }),
+    { code: 'permission-denied' }
+  );
+  await assert.rejects(
+    setDoc(doc(op1.db, 'operadores', uid1), { nombre: 'HACKEADO' }, { merge: true }),
+    { code: 'permission-denied' }
+  );
+  await assert.rejects(
+    setDoc(doc(op1.db, 'operadores', uid1), { vigenciaLicencia: '31/12/2028' }, { merge: true }),
+    { code: 'permission-denied' }
+  );
+  await assert.rejects(getDoc(doc(op2.db, 'operadores', uid1)), { code: 'permission-denied' });
+  await assert.rejects(getDocs(collection(op1.db, 'operadores')), { code: 'permission-denied' });
+
+  // 3. Otro admin (no frank@apptolva.com) NO puede listar usuarios ni leer/escribir operadores
+  await assert.rejects(getDocs(collection(otherAdmin.db, 'usuarios')), { code: 'permission-denied' });
+  await assert.rejects(getDocs(collection(otherAdmin.db, 'operadores')), { code: 'permission-denied' });
+  await assert.rejects(getDoc(doc(otherAdmin.db, 'operadores', uid1)), { code: 'permission-denied' });
+  await assert.rejects(
+    setDoc(doc(otherAdmin.db, 'operadores', uid2), { licencia: 'X', vigenciaLicencia: '2027-01-01' }),
+    { code: 'permission-denied' }
+  );
+
+  // 4. frank@apptolva.com puede listar usuarios y operadores, y editar/crear documento con nombre y numeroEmpleado
+  assert.ok((await getDocs(collection(frank.db, 'usuarios'))).size >= 2);
+  await setDoc(doc(frank.db, 'operadores', uid2), {
+    uid: uid2,
+    numeroEmpleado: '221418',
+    nombre: 'OPERADOR 2',
+    licencia: 'LIC-ADMIN-22',
+    vigenciaLicencia: '2024-01-01', // vencida
+    updatedAt: serverTimestamp()
+  }, { merge: true });
+  assert.ok((await getDocs(collection(frank.db, 'operadores'))).size >= 2);
+
+  // 5. Ajuste obligatorio 1: después de que el admin guardó nombre, numeroEmpleado y updatedAt,
+  // el operador actualiza su vigencia vencida sin recibir PERMISSION_DENIED, pero sigue sin poder alterar nombre.
+  await setDoc(doc(op2.db, 'operadores', uid2), {
+    vigenciaLicencia: '2029-12-31',
+    updatedAt: serverTimestamp()
+  }, { merge: true });
+  const actualizado = await getDoc(doc(op2.db, 'operadores', uid2));
+  assert.equal(actualizado.get('vigenciaLicencia'), '2029-12-31');
+  assert.equal(actualizado.get('nombre'), 'OPERADOR 2');
+  assert.equal(actualizado.get('licencia'), 'LIC-ADMIN-22');
+
+  await assert.rejects(
+    setDoc(doc(op2.db, 'operadores', uid2), { nombre: 'OTRO NOMBRE', vigenciaLicencia: '2030-01-01' }, { merge: true }),
+    { code: 'permission-denied' }
+  );
+
+  // 6. Cuenta nominal con rol 'lectura' (omar_master@apptolva.com) y campo admin-only requiereLicencia
+  const omarApp = initializeClientApp({ apiKey: 'demo-api-key', projectId: proyecto }, `lic-omar-${appId}`);
+  const omarAuth = getAuth(omarApp);
+  connectAuthEmulator(omarAuth, `http://${authEmulatorHost}`, { disableWarnings: true });
+  const omarDb = getFirestore(omarApp);
+  connectFirestoreEmulator(omarDb, firestoreAddress.hostname, firestoreAddress.port);
+  const omarEmail = 'omar_master@apptolva.com';
+  let omarUid = '';
+  try {
+    const { user: omarUser } = await createUserWithEmailAndPassword(omarAuth, omarEmail, 'Emulator123!');
+    omarUid = omarUser.uid;
+    await licAdminDb.collection('usuarios').doc(omarEmail).set({
+      rol: 'lectura',
+      rol_evaluaciones: 'evaluador',
+      uid: omarUid,
+      numero_empleado: '221948',
+      nombre: 'MORALES REYES OMAR IGNACIO',
+      activo: true,
+      estatus: 'activo'
+    });
+
+    // Omar crea su propio registro de licencia en operadores/{omarUid}
+    await setDoc(doc(omarDb, 'operadores', omarUid), {
+      licencia: 'LIC-OMAR-221948',
+      vigenciaLicencia: '2024-02-01',
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+    assert.equal((await getDoc(doc(omarDb, 'operadores', omarUid))).get('licencia'), 'LIC-OMAR-221948');
+
+    // Omar NO puede leer otro documento ni escribir requiereLicencia
+    await assert.rejects(getDoc(doc(omarDb, 'operadores', uid1)), { code: 'permission-denied' });
+    await assert.rejects(
+      setDoc(doc(omarDb, 'operadores', omarUid), { requiereLicencia: true }, { merge: true }),
+      { code: 'permission-denied' }
+    );
+
+    // frank@apptolva.com sí puede activar requiereLicencia (boolean) y rechaza tipo no booleano
+    await setDoc(doc(frank.db, 'operadores', omarUid), {
+      uid: omarUid,
+      numeroEmpleado: '221948',
+      nombre: 'MORALES REYES OMAR IGNACIO',
+      requiereLicencia: true,
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+    assert.equal((await getDoc(doc(frank.db, 'operadores', omarUid))).get('requiereLicencia'), true);
+    await assert.rejects(
+      setDoc(doc(frank.db, 'operadores', omarUid), { requiereLicencia: 'si' }, { merge: true }),
+      { code: 'permission-denied' }
+    );
+
+    // Tras edición de admin con requiereLicencia, Omar puede renovar su vigencia vencida
+    await setDoc(doc(omarDb, 'operadores', omarUid), {
+      vigenciaLicencia: '2030-05-01',
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+    assert.equal((await getDoc(doc(omarDb, 'operadores', omarUid))).get('vigenciaLicencia'), '2030-05-01');
+  } finally {
+    if (omarUid) {
+      await licAdminDb.collection('operadores').doc(omarUid).delete().catch(() => {});
+      await licAdminAuth.deleteUser(omarUid).catch(() => {});
+    }
+    await licAdminDb.collection('usuarios').doc(omarEmail).delete().catch(() => {});
+    await terminate(omarDb);
+    await deleteClientApp(omarApp);
+  }
 });
