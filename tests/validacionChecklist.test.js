@@ -253,3 +253,13 @@ test('index.html incluye barra sticky compacta, timer en vivo, guardado silencio
   assert.match(html, /forzarGuardadoInmediato\(\)/);
   assert.doesNotMatch(html, /id="save-indicator"/);
 });
+
+test('index.html oculta Firma Operador 2 y omite datos residuales de relevo en modalidad SENCILLO', () => {
+  const html = readFileSync(new URL('../apptolva_bitacora/index.html', import.meta.url), 'utf8');
+  assert.match(html, /function actualizarVisibilidadFirmaOp2\(/);
+  assert.match(html, /id="titleSigSup"/);
+  assert.match(html, /cardOp2\.classList\.toggle\('hidden',\s*esSencillo\)/);
+  assert.match(html, /if \(tipo === 'op2' && modalidadActual === 'sencillo'\)/);
+  assert.match(html, /const esSencillo = modalidadActual === 'sencillo';\s*const firmaOp2Img = esSencillo \? ''/);
+  assert.match(html, /const nombreOp2 = esSencillo \? ''/);
+});

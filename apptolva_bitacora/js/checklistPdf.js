@@ -12,8 +12,115 @@
   const ITEM_LINE_HEIGHT = 3.1;
   const MIN_OBS_H = 12;
   const MAX_OBS_H = 18;
-  const OBS_TOP_PADDING = 8;
-  const OBS_LINE_HEIGHT = 4;
+
+  function envolverEntradas(doc, entradas, anchoMm) {
+    const resultado = [];
+    entradas.forEach((entrada) => {
+      const partes = doc.splitTextToSize(entrada, anchoMm);
+      if (Array.isArray(partes)) {
+        partes.forEach((parte) => {
+          const limpia = String(parte ?? '').trimEnd();
+          if (limpia) resultado.push(limpia);
+        });
+      } else if (partes) {
+        resultado.push(String(partes));
+      }
+    });
+    return resultado;
+  }
+
+  function dibujarBloqueNotas(doc, sec, data, obsY) {
+    const obsTexto = String(sec.observacion || data.observaciones?.[sec.id] || '').trim() || 'Sin observaciones';
+    const entradas = obsTexto.split(/\r?\n/).map((linea) => linea.trim()).filter(Boolean);
+    const anchoTotal = CONTENT_W - 6;
+    const titulo = 'NOTAS ' + (sec.titulo || '') + ':';
+
+    // Nivel 1: 1 columna estándar (hasta 3 líneas en 7.5pt)
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    const linesUnaCol = envolverEntradas(doc, entradas, anchoTotal);
+
+    if (linesUnaCol.length <= 3) {
+      const startY = obsY + 8.8;
+      const lineStep = 3.2;
+      const obsH = Math.min(MAX_OBS_H, Math.max(MIN_OBS_H, 8.8 + Math.max(0, linesUnaCol.length - 1) * lineStep + 2.4));
+      doc.setFillColor(255, 247, 237);
+      doc.setDrawColor(253, 186, 116);
+      doc.setLineWidth(0.3);
+      doc.rect(MARGIN, obsY, CONTENT_W, obsH, 'FD');
+      doc.setTextColor(154, 52, 18);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.2);
+      doc.text(titulo, MARGIN + 3, obsY + 4.4);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      linesUnaCol.forEach((linea, idx) => {
+        doc.text(linea, MARGIN + 3, startY + idx * lineStep);
+      });
+      return;
+    }
+
+    // Nivel 2: 2 columnas compactas dentro del rectángulo de MAX_OBS_H (hasta 8 líneas en 6.8pt)
+    const obsH = MAX_OBS_H;
+    doc.setFillColor(255, 247, 237);
+    doc.setDrawColor(253, 186, 116);
+    doc.setLineWidth(0.3);
+    doc.rect(MARGIN, obsY, CONTENT_W, obsH, 'FD');
+    doc.setTextColor(154, 52, 18);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7);
+    doc.text(titulo, MARGIN + 3, obsY + 4.3);
+
+    const colGap = 4;
+    const colW = (anchoTotal - colGap) / 2;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    const linesDosCol = envolverEntradas(doc, entradas, colW);
+
+    if (linesDosCol.length <= 8) {
+      const startY = obsY + 7.9;
+      const lineStep = 2.65;
+      const mid = Math.ceil(linesDosCol.length / 2);
+      const izq = linesDosCol.slice(0, mid);
+      const der = linesDosCol.slice(mid);
+      izq.forEach((linea, idx) => {
+        doc.text(linea, MARGIN + 3, startY + idx * lineStep);
+      });
+      der.forEach((linea, idx) => {
+        doc.text(linea, MARGIN + 3 + colW + colGap, startY + idx * lineStep);
+      });
+      return;
+    }
+
+    // Nivel 3: texto continuo con " · " y fuente compacta con tope estricto dentro de MAX_OBS_H
+    const textoContinuo = entradas.join(' · ');
+    doc.setFontSize(6.5);
+    let linesContinuo = envolverEntradas(doc, [textoContinuo], anchoTotal);
+    let fontSize = 6.5;
+    let startY = obsY + 7.7;
+    let lineStep = 2.45;
+    let maxRows = 4;
+
+    if (linesContinuo.length > maxRows) {
+      fontSize = 6.0;
+      startY = obsY + 7.4;
+      lineStep = 2.25;
+      maxRows = 5;
+      doc.setFontSize(fontSize);
+      linesContinuo = envolverEntradas(doc, [textoContinuo], anchoTotal);
+    }
+
+    if (linesContinuo.length > maxRows) {
+      linesContinuo = linesContinuo.slice(0, maxRows);
+      const ultima = linesContinuo[maxRows - 1];
+      linesContinuo[maxRows - 1] = ultima.length > 3 ? `${ultima.slice(0, -1).trimEnd()}…` : `${ultima}…`;
+    }
+
+    doc.setFontSize(fontSize);
+    linesContinuo.forEach((linea, idx) => {
+      doc.text(linea, MARGIN + 3, startY + idx * lineStep);
+    });
+  }
 
   function firmaValida(img) {
     return typeof img === 'string'
@@ -232,20 +339,7 @@
         y += 2;
       });
 
-      const obsTexto = String(sec.observacion || data.observaciones?.[sec.id] || '').trim() || 'Sin observaciones';
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.5);
-      const obsLines = doc.splitTextToSize(obsTexto, CONTENT_W - 10);
-      const obsH = Math.min(MAX_OBS_H, Math.max(MIN_OBS_H, OBS_TOP_PADDING + obsLines.length * OBS_LINE_HEIGHT));
-      doc.setFillColor(255, 247, 237);
-      doc.setDrawColor(253, 186, 116);
-      doc.setLineWidth(0.3);
-      doc.rect(MARGIN, obsY, CONTENT_W, obsH, 'FD');
-      doc.setTextColor(154, 52, 18);
-      doc.setFont('helvetica', 'bold');
-      doc.text('NOTAS ' + (sec.titulo || '') + ':', MARGIN + 3, obsY + 5);
-      doc.setFont('helvetica', 'normal');
-      doc.text(obsLines, MARGIN + 3, obsY + 10);
+      dibujarBloqueNotas(doc, sec, data, obsY);
 
       dibujarFirmas(doc, data, sigY);
     });

@@ -580,7 +580,7 @@
                     <div class="border rounded-xl p-3 bg-slate-50 flex flex-col justify-between" id="cardSigSup">
                         <div class="flex justify-between items-start mb-2">
                             <div>
-                                <p class="text-xs font-bold text-gray-800">3. Firma Supervisor / Despacho</p>
+                                <p id="titleSigSup" class="text-xs font-bold text-gray-800">3. Firma Supervisor / Despacho</p>
                                 <input type="text" id="nombreSupTexto" class="mt-1 p-1.5 border rounded text-xs font-bold bg-white save-me w-full" placeholder="Nombre Supervisor / Despachador">
                             </div>
                             <span id="badgeSigSup" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-200 text-gray-600 flex items-center gap-1">
@@ -794,6 +794,9 @@
                 document.querySelectorAll('.save-me').forEach(el => {
                     data.inputs[el.id] = el.value;
                 });
+                if (modalidadActual === 'sencillo') {
+                    data.inputs.nombreOp2Texto = '';
+                }
                 localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
                 actualizarEstadoGuardadoUI('saved');
             } catch(e) {
@@ -908,6 +911,8 @@
                     if (data.modalidad) {
                         modalidadActual = data.modalidad;
                         setModalidad(modalidadActual, true);
+                    } else {
+                        actualizarVisibilidadFirmaOp2();
                     }
                     const notice = document.getElementById('draft-notice');
                     if(notice) notice.classList.remove('hidden');
@@ -915,6 +920,8 @@
                 if (typeof window.aplicarPerfilOperadorChecklist === 'function') {
                     window.aplicarPerfilOperadorChecklist();
                 }
+                actualizarVisibilidadFirmaOp2();
+                actualizarFirmasUI();
                 renderRevList();
                 actualizarLabelOp();
             } catch(e) { console.error("LoadSave error"); }
@@ -1230,6 +1237,19 @@
             if (firmas) scrollAlElementoConOffset(firmas, 10);
         }
 
+        function actualizarVisibilidadFirmaOp2() {
+            const esSencillo = modalidadActual === 'sencillo';
+            const cardOp2 = document.getElementById('cardSigOp2');
+            const titleSup = document.getElementById('titleSigSup');
+            if (cardOp2) {
+                cardOp2.classList.toggle('hidden', esSencillo);
+                cardOp2.style.display = esSencillo ? 'none' : '';
+            }
+            if (titleSup) {
+                titleSup.textContent = esSencillo ? '2. Firma Supervisor / Despacho' : '3. Firma Supervisor / Despacho';
+            }
+        }
+
         function setModalidad(modo, omitirGuardado = false) {
             modalidadActual = modo;
             const btnFull = document.getElementById('btn-mod-full');
@@ -1258,10 +1278,15 @@
                 if (tabDolly) tabDolly.style.display = 'none';
                 if (tabTolva2) tabTolva2.style.display = 'none';
                 if (labelTolva1) labelTolva1.textContent = 'TOLVA';
+                const inputOp2 = document.getElementById('nombreOp2Texto');
+                if (inputOp2) inputOp2.value = '';
+                delSig('apptolva_sig_op2');
                 if (currentRevTab === 'dolly' || currentRevTab === 'tolva2') {
                     setRevTab('tracto');
                 }
             }
+            actualizarVisibilidadFirmaOp2();
+            actualizarFirmasUI();
             renderRevList();
             if (!omitirGuardado) autoGuardar();
         }
@@ -1617,6 +1642,9 @@
         }
 
         function abrirModalFirma(tipo) {
+            if (tipo === 'op2' && modalidadActual === 'sencillo') {
+                return;
+            }
             if (tipo === 'op') {
                 const validacion = validarCandadosChecklist();
                 if (!validacion.ok) {
@@ -1638,7 +1666,8 @@
                 title.textContent = op2Nombre ? `Firma Operador 2: ${op2Nombre}` : "2. Firma Operador 2 (Opcional)";
             } else {
                 const supNombre = document.getElementById('nombreSupTexto')?.value.trim();
-                title.textContent = supNombre ? `Firma Supervisor: ${supNombre}` : "3. Firma Supervisor / Despacho";
+                const supPrefijo = modalidadActual === 'sencillo' ? '2.' : '3.';
+                title.textContent = supNombre ? `Firma Supervisor: ${supNombre}` : `${supPrefijo} Firma Supervisor / Despacho`;
             }
 
             setTimeout(() => {
@@ -1677,6 +1706,7 @@
         }
 
         function actualizarFirmasUI() {
+            actualizarVisibilidadFirmaOp2();
             const sigOp = getSig('apptolva_sig_op');
             const sigOp2 = getSig('apptolva_sig_op2');
             const sigSup = getSig('apptolva_sig_sup');
@@ -1847,10 +1877,11 @@
                 
                 document.getElementById('revFolio').value = folio;
 
-                const firmaOp2Img = getSig('apptolva_sig_op2') || '';
+                const esSencillo = modalidadActual === 'sencillo';
+                const firmaOp2Img = esSencillo ? '' : (getSig('apptolva_sig_op2') || '');
                 const firmaSupImg = getSig('apptolva_sig_sup') || '';
                 
-                const nombreOp2 = document.getElementById('nombreOp2Texto')?.value || "";
+                const nombreOp2 = esSencillo ? '' : (document.getElementById('nombreOp2Texto')?.value || "");
                 const nombreSup = document.getElementById('nombreSupTexto')?.value || "";
 
                 const t1 = document.getElementById('revTolva1').value || 'S/N';

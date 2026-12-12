@@ -682,3 +682,107 @@ test('perfil nominal omar_master@apptolva.com prioriza numero_empleado y nombre 
   assert.equal(vistaOficina.filas.length, 1);
   assert.equal(vistaOficina.filas[0].email, 'bascula@apptolva.com');
 });
+
+test('checklistPdf.js compacta 4-6+ líneas de notas dentro de MAX_OBS_H sin invadir el área de firmas', async () => {
+  globalThis.self = globalThis;
+  await import('../apptolva_bitacora/js/jspdf.min.js');
+  const checklistPdfSrc = readFileSync(new URL('../apptolva_bitacora/js/checklistPdf.js', import.meta.url), 'utf8');
+
+  const probarNotasConMock = (observacion) => {
+    const textos = [];
+    const rectangulos = [];
+    let fontSizeActual = 12;
+    class MockJsPDF {
+      setFillColor() {}
+      setDrawColor() {}
+      setLineWidth() {}
+      setTextColor() {}
+      setFont() {}
+      setFontSize(sz) { fontSizeActual = sz; }
+      rect(x, y, w, h) { rectangulos.push({ x, y, w, h }); }
+      roundedRect() {}
+      addPage() {}
+      splitTextToSize(t, maxW) {
+        const texto = String(t || '');
+        const maxChars = Math.max(18, Math.floor(maxW / 1.8));
+        if (texto.length <= maxChars) return [texto];
+        const partes = [];
+        for (let i = 0; i < texto.length; i += maxChars) {
+          partes.push(texto.slice(i, i + maxChars));
+        }
+        return partes;
+      }
+      line() {}
+      text(txt, x, y) {
+        textos.push({ txt: String(txt), x: Number(x.toFixed(2)), y: Number(y.toFixed(2)), fontSize: fontSizeActual });
+      }
+      addImage() {}
+    }
+
+    const ctx = vm.createContext({ window: { jspdf: { jsPDF: MockJsPDF } }, jspdf: { jsPDF: MockJsPDF }, console });
+    ctx.globalThis = ctx;
+    vm.runInContext(checklistPdfSrc, ctx);
+    ctx.generarPdfChecklist({
+      folio: 'F-910',
+      modalidad: 'sencillo',
+      driverName: 'OP NOTAS',
+      supervisor: 'SUP NOTAS',
+      checklistData: [{ id: 'tracto', titulo: 'TRACTO CAMIÓN', observacion, categorias: [] }]
+    });
+
+    // El recuadro de NOTAS es el último rectángulo antes de las líneas de firma (altura entre 12 y 18 mm)
+    const rectNotas = rectangulos.at(-1);
+    const notasYMin = rectNotas.y;
+    const notasYMax = rectNotas.y + rectNotas.h;
+    const textosNotas = textos.filter((t) => t.y >= notasYMin && t.y <= notasYMax + 20 && !/^FIRMA|^OP NOTAS|^SUP NOTAS|^N\/A/.test(t.txt));
+    return { rectNotas, textosNotas };
+  };
+
+  // 1) 6 líneas (4 o más fallas): debe usar 2 columnas con fuente <= 7pt y quedar dentro de obsY + 18
+  const seisFallas = [
+    '- [Balatas]: Desgaste avanzado eje delantero',
+    '- [Chambers]: Fuga leve de aire en cámara 2',
+    '- [Matracas]: Desajustada derecha trasera',
+    '- [Extintor]: Manómetro sin presión',
+    '- [Poleas]: Ruido al acelerar en frío',
+    '- [Luces]: Calavera trasera izquierda fundida'
+  ].join('\n');
+
+  const resSeis = probarNotasConMock(seisFallas);
+  assert.ok(resSeis.rectNotas.h <= 18, `obsH debe ser <= 18mm, fue ${resSeis.rectNotas.h}`);
+  const contenidoSeis = resSeis.textosNotas.filter((t) => !t.txt.startsWith('NOTAS '));
+  assert.ok(contenidoSeis.length >= 6);
+  const xsUnicas = new Set(contenidoSeis.map((t) => t.x));
+  assert.equal(xsUnicas.size, 2, 'Con 6 líneas debe distribuir en 2 columnas dentro del recuadro NOTAS');
+  assert.ok(contenidoSeis.every((t) => t.fontSize <= 7), 'Con 6 líneas debe compactar fuente <= 7pt');
+  assert.ok(
+    contenidoSeis.every((t) => t.y <= resSeis.rectNotas.y + resSeis.rectNotas.h - 1),
+    'Ninguna línea de NOTAS debe salirse del rectángulo'
+  );
+
+  // 2) Caso extremo (12 líneas largas): nunca debe salirse de obsY + 18 ni invadir firmas
+  const doceFallas = Array.from({ length: 12 }, (_, i) => `- [Reactivo ${i + 1}]: Falla extensa reportada en inspección física número ${i + 1}`).join('\n');
+  const resDoce = probarNotasConMock(doceFallas);
+  assert.ok(resDoce.rectNotas.h <= 18);
+  const contenidoDoce = resDoce.textosNotas.filter((t) => !t.txt.startsWith('NOTAS '));
+  assert.ok(contenidoDoce.length >= 1 && contenidoDoce.length <= 5);
+  assert.ok(
+    contenidoDoce.every((t) => t.y <= resDoce.rectNotas.y + resDoce.rectNotas.h - 1),
+    'Incluso con 12 fallas largas ninguna línea debe salirse de obsY + MAX_OBS_H'
+  );
+
+  // 3) PDF real con jsPDF verifica que se generan ambas secciones sin errores con 6 fallas
+  const ctxReal = vm.createContext({ window: { jspdf: globalThis.jspdf }, jspdf: globalThis.jspdf, console });
+  ctxReal.globalThis = ctxReal;
+  vm.runInContext(checklistPdfSrc, ctxReal);
+  const pdfNotas = ctxReal.generarPdfChecklist({
+    folio: 'F-911',
+    modalidad: 'sencillo',
+    driverName: 'OP REAL',
+    supervisor: 'SUP REAL',
+    checklistData: [{ id: 'tracto', titulo: 'TRACTO', observacion: seisFallas, categorias: [] }]
+  }).output();
+  assert.match(pdfNotas, /Balatas/);
+  assert.match(pdfNotas, /Extintor/);
+  assert.doesNotMatch(pdfNotas, /FIRMA OPERADOR 2/);
+});
