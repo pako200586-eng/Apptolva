@@ -426,6 +426,166 @@ test('checklistPdf.js incluye nombre, licencia y vigencia en el PDF generado', a
   assert.match(contenido, /2029-06-15/);
 });
 
+test('checklistPdf.js renderiza 3 firmas en Full, omite OPERADOR 2 en Sencillo centrando 2 firmas y respeta index/viewer', async () => {
+  globalThis.self = globalThis;
+  await import('../apptolva_bitacora/js/jspdf.min.js');
+  const checklistPdfSrc = readFileSync(new URL('../apptolva_bitacora/js/checklistPdf.js', import.meta.url), 'utf8');
+  const dummyPng = 'data:image/png;base64,' + 'A'.repeat(220);
+
+  const ejecutarConMock = (entrada) => {
+    const textos = [];
+    const lineasFirma = [];
+    const imagenes = [];
+    class MockJsPDF {
+      setFillColor() {}
+      setDrawColor() {}
+      setLineWidth() {}
+      setTextColor() {}
+      setFont() {}
+      setFontSize() {}
+      rect() {}
+      roundedRect() {}
+      addPage() {}
+      splitTextToSize(t) { return [String(t || '')]; }
+      line(x1, y1, x2, y2) {
+        if (y1 === y2 && Math.abs(x2 - x1 - 58) < 0.01) {
+          lineasFirma.push({ x1: Number(x1.toFixed(2)), x2: Number(x2.toFixed(2)), y: Number(y1.toFixed(2)) });
+        }
+      }
+      text(txt, x, y, opts) {
+        textos.push({ txt: String(txt), x: Number(x.toFixed(2)), y: Number(y.toFixed(2)), opts });
+      }
+      addImage(img, fmt, x, y, w, h) {
+        imagenes.push({ img, fmt, x: Number(x.toFixed(2)), y: Number(y.toFixed(2)), w: Number(w.toFixed(2)), h });
+      }
+    }
+    const ctx = vm.createContext({ window: { jspdf: { jsPDF: MockJsPDF } }, jspdf: { jsPDF: MockJsPDF }, console });
+    ctx.globalThis = ctx;
+    vm.runInContext(checklistPdfSrc, ctx);
+    ctx.generarPdfChecklist({
+      folio: 'F-901',
+      unitId: '14120',
+      driverName: 'OPERADOR PRINCIPAL',
+      operador2: 'RELEVO TEST',
+      supervisor: 'SUPERVISOR TEST',
+      firmaOp: dummyPng,
+      firmaOp2: dummyPng,
+      firmaSup: dummyPng,
+      checklistData: [{ id: 'tracto', titulo: 'TRACTO', categorias: [] }],
+      ...entrada
+    });
+    return { textos, lineasFirma, imagenes };
+  };
+
+  // 1. Modalidad Full explícita (con espacios y mayúsculas): 3 firmas en coordenadas originales
+  const fullMock = ejecutarConMock({ modalidad: ' FULL ', tolva2: 'S/N', dolly: 'S/N' });
+  assert.deepEqual(
+    fullMock.lineasFirma.map((l) => [l.x1, l.x2]),
+    [[14, 72], [76, 134], [138, 196]]
+  );
+  assert.equal(fullMock.imagenes.length, 3);
+  assert.ok(fullMock.textos.some((t) => t.txt === 'FIRMA OPERADOR 2'));
+  assert.ok(fullMock.textos.some((t) => t.txt === 'RELEVO TEST'));
+
+  // 2. Modalidad Sencillo explícita (normalizada): omite FIRMA OPERADOR 2 y centra simétricamente las 2 firmas en A4 (centro 105)
+  const sencilloMock = ejecutarConMock({ modalidad: '  Sencillo  ', tolva2: '14099', dolly: 'D-10' });
+  assert.deepEqual(
+    sencilloMock.lineasFirma.map((l) => [l.x1, l.x2]),
+    [[36, 94], [116, 174]]
+  );
+  assert.equal(sencilloMock.imagenes.length, 2);
+  assert.deepEqual(sencilloMock.imagenes.map((i) => i.x), [36, 116]);
+  assert.equal(sencilloMock.textos.some((t) => t.txt === 'FIRMA OPERADOR 2'), false);
+  assert.equal(sencilloMock.textos.some((t) => t.txt === 'RELEVO TEST'), false);
+  const centrosSencillo = sencilloMock.lineasFirma.map((l) => (l.x1 + l.x2) / 2);
+  assert.deepEqual(centrosSencillo, [65, 145]);
+  assert.equal(centrosSencillo[0] + centrosSencillo[1], 210);
+
+  // 3. Respaldo histórico sin bandera modalidad: secciones dolly/tolva2 ausentes o vacías -> Sencillo (2 firmas por página)
+  for (const checklistSencillo of [
+    [{ id: 'tracto', titulo: 'TRACTO', categorias: [] }],
+    [{ id: 'tracto', titulo: 'TRACTO', categorias: [] }, { id: 'dolly', categorias: [] }, { id: 'tolva2', categorias: [] }],
+    [{ id: 'tracto', titulo: 'TRACTO', categorias: [] }, { id: 'dolly' }, { id: 'tolva2' }]
+  ]) {
+    const res = ejecutarConMock({ tolva2: 'S/N', dolly: 'S/N', checklistData: checklistSencillo });
+    assert.equal(res.lineasFirma.length, checklistSencillo.length * 2, 'Sin modalidad y sin dolly/tolva2 activos debe dibujar 2 firmas por página');
+    assert.ok(res.lineasFirma.every((l) => (l.x1 === 36 && l.x2 === 94) || (l.x1 === 116 && l.x2 === 174)));
+    assert.equal(res.textos.some((t) => t.txt === 'FIRMA OPERADOR 2'), false);
+  }
+  for (const checklistVacio of [[], {}, { dolly: [], tolva2: {} }]) {
+    const resVacio = ejecutarConMock({ tolva2: 'S/N', dolly: 'S/N', checklistData: checklistVacio });
+    assert.equal(resVacio.lineasFirma.length, 0);
+  }
+
+  // Con tolva2/dolly activos o sección dolly no vacía sin modalidad -> Full (3 firmas)
+  const conTolva2 = ejecutarConMock({ tolva2: '14097', dolly: 'S/N' });
+  assert.equal(conTolva2.lineasFirma.length, 3);
+  const conSeccionDolly = ejecutarConMock({
+    tolva2: 'S/N',
+    dolly: 'S/N',
+    checklistData: [{ id: 'dolly', titulo: 'DOLLY', categorias: [{ cat: 'ACCESORIOS', items: [{ item: 'Cadena', estado: 'OK' }] }] }]
+  });
+  assert.equal(conSeccionDolly.lineasFirma.length, 3);
+
+  // 4. PDF real con jsPDF para Full vs Sencillo + flujo de index.html y viewer.html
+  const ctxReal = vm.createContext({ window: { jspdf: globalThis.jspdf }, jspdf: globalThis.jspdf, console });
+  ctxReal.globalThis = ctxReal;
+  vm.runInContext(checklistPdfSrc, ctxReal);
+  const pdfFull = ctxReal.generarPdfChecklist({
+    folio: 'F-902', modalidad: 'full', driverName: 'OP FULL', operador2: 'OP RELEVO', supervisor: 'SUP FULL',
+    checklistData: [{ id: 'tracto', titulo: 'TRACTO', categorias: [] }]
+  }).output();
+  assert.match(pdfFull, /FIRMA OPERADOR/);
+  assert.match(pdfFull, /FIRMA OPERADOR 2/);
+  assert.match(pdfFull, /OP RELEVO/);
+  assert.match(pdfFull, /FIRMA SUPERVISOR/);
+
+  const pdfSencillo = ctxReal.generarPdfChecklist({
+    folio: 'F-903', modalidad: 'sencillo', driverName: 'OP SENCILLO', operador2: 'OP RELEVO OCULTO', supervisor: 'SUP SENCILLO',
+    checklistData: [{ id: 'tracto', titulo: 'TRACTO', categorias: [] }]
+  }).output();
+  assert.match(pdfSencillo, /FIRMA OPERADOR/);
+  assert.doesNotMatch(pdfSencillo, /FIRMA OPERADOR 2/);
+  assert.doesNotMatch(pdfSencillo, /OP RELEVO OCULTO/);
+  assert.match(pdfSencillo, /FIRMA SUPERVISOR/);
+
+  const indexHtml = readFileSync(new URL('../apptolva_bitacora/index.html', import.meta.url), 'utf8');
+  const idxCall = indexHtml.indexOf('window.generarPdfChecklist({');
+  assert.ok(idxCall >= 0);
+  const callBlock = indexHtml.slice(idxCall, indexHtml.indexOf('}, { logoUrl });', idxCall));
+  assert.match(callBlock, /modalidad:\s*modalidadActual/);
+
+  const viewerHtml = readFileSync(new URL('../apptolva_bitacora/viewer.html', import.meta.url), 'utf8');
+  const viewerScript = viewerHtml.slice(viewerHtml.indexOf('        const OCHO_HORAS_MS'), viewerHtml.lastIndexOf('    </script>'))
+    .replace('        cargarBitacora();', '');
+  const viewerCtx = vm.createContext({
+    jspdf: globalThis.jspdf,
+    fetch: async () => ({ ok: false }),
+    console,
+    setTimeout,
+    URLSearchParams
+  });
+  viewerCtx.window = viewerCtx;
+  vm.runInContext(checklistPdfSrc, viewerCtx);
+  vm.runInContext(viewerScript, viewerCtx);
+  const normSencillo = viewerCtx.normalizarReporte({
+    report_type: 'checklist',
+    folio: 'F-904',
+    payload: {
+      modalidad: 'sencillo',
+      driverName: 'OP VISOR',
+      operador2: 'RELEVO VISOR',
+      supervisor: 'SUP VISOR',
+      checklistData: [{ id: 'tracto', titulo: 'TRACTO', categorias: [] }]
+    }
+  });
+  const pdfVisorSencillo = (await viewerCtx.generarPDF(normSencillo)).output();
+  assert.doesNotMatch(pdfVisorSencillo, /FIRMA OPERADOR 2/);
+  assert.doesNotMatch(pdfVisorSencillo, /RELEVO VISOR/);
+  assert.match(pdfVisorSencillo, /FIRMA OPERADOR/);
+  assert.match(pdfVisorSencillo, /FIRMA SUPERVISOR/);
+});
+
 test('index.html, bitacora_master.html y admin.html aplican sync silencioso 24h, bloqueo y control exclusivo', () => {
   const indexHtml = readFileSync(new URL('../apptolva_bitacora/index.html', import.meta.url), 'utf8');
   assert.match(indexHtml, /id="revLicencia"/);

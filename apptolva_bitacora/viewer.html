@@ -602,6 +602,7 @@
             return {
                 ...payload,
                 folio: stored.folio || payload.folio,
+                modalidad: payload.modalidad || stored.modalidad || "",
                 report_type: stored.report_type || payload.report_type,
                 reportType: stored.report_type || payload.reportType,
                 createdAt: stored.created_at || payload.createdAt,

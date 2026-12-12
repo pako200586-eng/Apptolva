@@ -66,13 +66,52 @@
     return y + 40;
   }
 
+  function tieneContenidoNoVacio(valor) {
+    if (Array.isArray(valor)) return valor.length > 0;
+    if (valor && typeof valor === 'object') return Object.keys(valor).length > 0;
+    return Boolean(valor);
+  }
+
+  function tieneSeccionesFull(checklistData) {
+    if (!checklistData || typeof checklistData !== 'object') return false;
+    if (Array.isArray(checklistData)) {
+      return checklistData.some((sec) => {
+        if (!sec || typeof sec !== 'object') return false;
+        const id = String(sec.id || '').trim().toLowerCase();
+        if (id !== 'dolly' && id !== 'tolva2') return false;
+        if ('categorias' in sec) return tieneContenidoNoVacio(sec.categorias);
+        return Object.keys(sec).some((k) => k !== 'id' && tieneContenidoNoVacio(sec[k]));
+      });
+    }
+    return ['dolly', 'tolva2'].some((clave) => tieneContenidoNoVacio(checklistData[clave]));
+  }
+
+  function esModalidadSencillo(data) {
+    const mod = String(data?.modalidad || '').trim().toLowerCase();
+    if (mod === 'sencillo') return true;
+    if (mod === 'full') return false;
+    const sinTolva2 = !String(data?.tolva2 || '').trim() || String(data.tolva2).trim().toUpperCase() === 'S/N';
+    const sinDolly = !String(data?.dolly || '').trim() || String(data.dolly).trim().toUpperCase() === 'S/N';
+    return sinTolva2 && sinDolly && !tieneSeccionesFull(data?.checklistData);
+  }
+
   function dibujarFirmas(doc, data, sigY) {
     const sigW = (CONTENT_W - 8) / 3;
-    const cajas = [
-      { img: data.firmaOp, nombre: data.driverName, cargo: 'FIRMA OPERADOR', x: MARGIN },
-      { img: data.firmaOp2, nombre: data.operador2 || 'N/A', cargo: 'FIRMA OPERADOR 2', x: MARGIN + sigW + 4 },
-      { img: data.firmaSup, nombre: data.supervisor || 'N/A', cargo: 'FIRMA SUPERVISOR', x: MARGIN + (sigW + 4) * 2 }
-    ];
+    const esSencillo = esModalidadSencillo(data);
+    let cajas;
+    if (esSencillo) {
+      const gap = (CONTENT_W - sigW * 2) / 3;
+      cajas = [
+        { img: data.firmaOp, nombre: data.driverName, cargo: 'FIRMA OPERADOR', x: MARGIN + gap },
+        { img: data.firmaSup, nombre: data.supervisor || 'N/A', cargo: 'FIRMA SUPERVISOR', x: MARGIN + gap * 2 + sigW }
+      ];
+    } else {
+      cajas = [
+        { img: data.firmaOp, nombre: data.driverName, cargo: 'FIRMA OPERADOR', x: MARGIN },
+        { img: data.firmaOp2, nombre: data.operador2 || 'N/A', cargo: 'FIRMA OPERADOR 2', x: MARGIN + sigW + 4 },
+        { img: data.firmaSup, nombre: data.supervisor || 'N/A', cargo: 'FIRMA SUPERVISOR', x: MARGIN + (sigW + 4) * 2 }
+      ];
+    }
     cajas.forEach((sig) => {
       if (firmaValida(sig.img)) {
         try {
