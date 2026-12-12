@@ -16,6 +16,8 @@ const DOCUMENTO_DEPURACION = 'retroactiva';
 const ESTATUS_CERRADOS = new Set(['TERMINADA', 'CERRADA']);
 const TAMANO_PAGINA = 200;
 const DIA_MS = 24 * 60 * 60 * 1000;
+const VENTANA_APERTURA_DIAS = 30;
+const VENTANA_FALLBACK_DIAS = 60;
 
 function correosDepuracion() {
   return new Set(String(process.env.DEPURACION_MASIVA_EMAILS || '')
@@ -266,6 +268,36 @@ function fechaReporte(datos) {
   return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString();
 }
 
+function parsearFechaMs(valor) {
+  if (!valor) return NaN;
+  if (typeof valor?.toDate === 'function') {
+    const fecha = valor.toDate();
+    return fecha instanceof Date ? fecha.getTime() : NaN;
+  }
+  const texto = String(valor).trim();
+  if (!texto) return NaN;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(texto)) return Date.parse(`${texto}T00:00:00.000Z`);
+  const matchDMY = texto.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (matchDMY) {
+    return Date.parse(`${matchDMY[3]}-${matchDMY[2].padStart(2, '0')}-${matchDMY[1].padStart(2, '0')}T00:00:00.000Z`);
+  }
+  return Date.parse(texto);
+}
+
+export function calcularDesdeAt(datosOT, cerradoAt) {
+  const aperturaRaw = parsearFechaMs(datosOT?.fecha_apertura);
+  const aperturaMs = Number.isFinite(aperturaRaw) ? aperturaRaw : parsearFechaMs(datosOT?.created_at);
+  const cierreMs = parsearFechaMs(cerradoAt);
+  if (Number.isFinite(aperturaMs)) {
+    const baseMs = Number.isFinite(cierreMs) ? Math.min(aperturaMs, cierreMs) : aperturaMs;
+    return new Date(baseMs - VENTANA_APERTURA_DIAS * DIA_MS).toISOString();
+  }
+  if (Number.isFinite(cierreMs)) {
+    return new Date(cierreMs - VENTANA_FALLBACK_DIAS * DIA_MS).toISOString();
+  }
+  return null;
+}
+
 async function abrirCierre(db, ordenRef, usuario, estatusObjetivo = '', cierreForzado = '') {
   const eventoRef = db.collection(COLECCION_EVENTOS).doc();
   return db.runTransaction(async (transaction) => {
@@ -320,9 +352,11 @@ async function abrirCierre(db, ordenRef, usuario, estatusObjetivo = '', cierreFo
 
     if (!jobSnapshot.exists) {
       const orden = { id: ordenRef.id, ...datosOT };
+      const desdeAt = cierreForzado ? null : calcularDesdeAt(datosOT, cerradoAt);
       transaction.create(jobRef, {
         ot_id: ordenRef.id,
         cerrada_at: cerradoAt,
+        desde_at: desdeAt,
         firmas_falla: [...new Set(extraerFallasOrden(orden).map((falla) => falla.firma))],
         estado: 'pendiente',
         cursor_created_at: null,
@@ -341,6 +375,7 @@ async function abrirCierre(db, ordenRef, usuario, estatusObjetivo = '', cierreFo
       transaction.update(jobRef, {
         firmas_falla: [...new Set(extraerFallasOrden({ id: ordenRef.id, ...datosOT }).map((falla) => falla.firma))],
         modo: 'retroactivo',
+        desde_at: null,
         estado: 'pendiente',
         cursor_created_at: null,
         cursor_report_id: null,
@@ -379,7 +414,11 @@ async function procesarPagina(db, jobId) {
     consulta = reportesRef.orderBy(FieldPath.documentId(), 'asc').limit(limitePagina);
     if (job.cursor_report_id) consulta = consulta.startAfter(job.cursor_report_id);
   } else {
-    consulta = reportesRef
+    consulta = reportesRef;
+    if (job.desde_at) {
+      consulta = consulta.where('created_at', '>=', job.desde_at);
+    }
+    consulta = consulta
       .where('created_at', '<=', job.cerrada_at)
       .orderBy('created_at', 'asc')
       .orderBy(FieldPath.documentId(), 'asc')
@@ -395,7 +434,10 @@ async function procesarPagina(db, jobId) {
   for (const reporte of snapshot.docs) {
     const fecha = fechaReporte(reporte.data());
     const coincidenciasReporte = new Map();
-    if (fecha && fecha <= job.cerrada_at) {
+    const dentroDeVentana = Boolean(fecha)
+      && fecha <= job.cerrada_at
+      && (job.modo === 'retroactivo' || !job.desde_at || fecha >= job.desde_at);
+    if (dentroDeVentana) {
       const fallas = extraerFallasReporte({ id: reporte.id, ...reporte.data() });
       fallas.forEach((falla) => {
         if (!clavesFisicas.has(claveAgrupacionEquipo(falla.firma))
@@ -525,7 +567,13 @@ async function procesarPagina(db, jobId) {
   }
 
   await batch.commit();
-  return { jobId, done: terminado, cerrada_at: job.cerrada_at, ...actualizado };
+  return {
+    jobId,
+    done: terminado,
+    cerrada_at: job.cerrada_at,
+    ...(job.desde_at ? { desde_at: job.desde_at } : {}),
+    ...actualizado
+  };
 }
 
 async function iniciarCierre(db, otId, estatus, usuario, cierreForzado = '') {

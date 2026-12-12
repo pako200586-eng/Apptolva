@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { claveAgrupacionEquipo, clavePosibleDuplicado, coberturaFallaReporte, crearFirmaFalla, crearFirmasFalla, detalleFallaReporte, estadoFallaReporte, firmasEquivalentesPosicion, idCoberturaFalla, indiceOrdenesFalla, separarSistemasFalla } from '../apptolva_bitacora/js/firmaFalla.js';
 import { calcularAlertasSeguridad } from '../apptolva_bitacora/js/alertasSeguridad.js';
-import { extraerFallasReporte, idCobertura } from '../netlify/functions/cerrar-fallas-repetidas.js';
+import { calcularDesdeAt, extraerFallasReporte, idCobertura } from '../netlify/functions/cerrar-fallas-repetidas.js';
 
 const etiquetasContext = { window: {} };
 runInNewContext(readFileSync(new URL('../apptolva_bitacora/js/etiquetasOT.js', import.meta.url), 'utf8'), etiquetasContext);
@@ -539,6 +539,44 @@ test('security alerts use distinct pending reports, critical terms, seven-day bo
   }
 });
 
+test('calcularDesdeAt acota la ventana regular 30 días antes de apertura y usa respaldo de 60 días sin apertura', () => {
+  const cerradaAt = '2026-12-10T18:00:00.000Z';
+
+  assert.equal(
+    calcularDesdeAt({ fecha_apertura: '2026-12-01T12:00:00.000Z' }, cerradaAt),
+    '2026-11-01T12:00:00.000Z'
+  );
+
+  assert.equal(
+    calcularDesdeAt({ created_at: '2026-11-25T06:00:00.000Z' }, cerradaAt),
+    '2026-10-26T06:00:00.000Z'
+  );
+
+  assert.equal(
+    calcularDesdeAt({ fecha_apertura: { toDate: () => new Date('2026-12-05T00:00:00.000Z') } }, cerradaAt),
+    '2026-11-05T00:00:00.000Z'
+  );
+  assert.equal(
+    calcularDesdeAt({ fecha_apertura: '2026-12-05' }, cerradaAt),
+    '2026-11-05T00:00:00.000Z'
+  );
+
+  assert.equal(
+    calcularDesdeAt({ fecha_apertura: 'fecha-invalida' }, cerradaAt),
+    '2026-10-11T18:00:00.000Z'
+  );
+  assert.equal(
+    calcularDesdeAt({}, cerradaAt),
+    '2026-10-11T18:00:00.000Z'
+  );
+
+  // Si cerrada_at es anterior a fecha_apertura, acota desde cerrada_at - 30 días
+  assert.equal(
+    calcularDesdeAt({ fecha_apertura: '2026-12-10T18:00:00.000Z' }, '2026-12-01T00:00:00.000Z'),
+    '2026-11-01T00:00:00.000Z'
+  );
+});
+
 test('selecting a security alert filters its equipment without loading the old fault view', () => {
   const html = readFileSync(new URL('../apptolva_bitacora/admin.html', import.meta.url), 'utf8');
   const inicio = html.indexOf('    function renderAlertasSeguridad(');
@@ -822,4 +860,42 @@ test('firestore.indexes.json preserves composite indexes and excludes heavy payl
   ]) {
     assert.ok(overrides.has(expected), `Falta fieldOverride sin índices para ${expected}`);
   }
+});
+
+test('calcularDesdeAt acota la ventana regular 30 días antes de apertura y usa respaldo de 60 días sin apertura', () => {
+  const cerradaAt = '2026-12-10T18:00:00.000Z';
+
+  assert.equal(
+    calcularDesdeAt({ fecha_apertura: '2026-12-01T12:00:00.000Z' }, cerradaAt),
+    '2026-11-01T12:00:00.000Z'
+  );
+
+  assert.equal(
+    calcularDesdeAt({ created_at: '2026-11-25T06:00:00.000Z' }, cerradaAt),
+    '2026-10-26T06:00:00.000Z'
+  );
+
+  assert.equal(
+    calcularDesdeAt({ fecha_apertura: { toDate: () => new Date('2026-12-05T00:00:00.000Z') } }, cerradaAt),
+    '2026-11-05T00:00:00.000Z'
+  );
+  assert.equal(
+    calcularDesdeAt({ fecha_apertura: '2026-12-05' }, cerradaAt),
+    '2026-11-05T00:00:00.000Z'
+  );
+
+  assert.equal(
+    calcularDesdeAt({ fecha_apertura: 'fecha-invalida' }, cerradaAt),
+    '2026-10-11T18:00:00.000Z'
+  );
+  assert.equal(
+    calcularDesdeAt({}, cerradaAt),
+    '2026-10-11T18:00:00.000Z'
+  );
+
+  // Si cerrada_at es anterior a fecha_apertura, acota desde cerrada_at - 30 días
+  assert.equal(
+    calcularDesdeAt({ fecha_apertura: '2026-12-10T18:00:00.000Z' }, '2026-12-01T00:00:00.000Z'),
+    '2026-11-01T00:00:00.000Z'
+  );
 });

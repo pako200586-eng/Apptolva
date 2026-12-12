@@ -480,7 +480,8 @@ test('cierre, reintento retroactivo y permisos funcionan con los emuladores', as
     tolvaOtra: `tolva-otra-${appId}`,
     tolvaDescartada: `tolva-descartada-${appId}`,
     tolvaOtraOt: `tolva-otra-ot-${appId}`,
-    sincronizadoTarde: `reporte-tardio-${appId}`
+    sincronizadoTarde: `reporte-tardio-${appId}`,
+    antiguoFueraVentana: `reporte-antiguo-${appId}`
   };
   const firmaTracto = crearFirmaFalla({
     unidad: 'TR-101',
@@ -517,6 +518,7 @@ test('cierre, reintento retroactivo y permisos funcionan con los emuladores', as
   const cierreBase = Date.now();
   const antes = new Date(cierreBase - 5 * 60 * 1000).toISOString();
   const despues = new Date(cierreBase + 5 * 60 * 1000).toISOString();
+  const muyAntiguo = new Date(cierreBase - 75 * 24 * 60 * 60 * 1000).toISOString();
 
   const construirReporte = (id, createdAt, componente = 'tracto') => ({
     id,
@@ -563,6 +565,7 @@ test('cierre, reintento retroactivo y permisos funcionan con los emuladores', as
     idCobertura(reportesIds.tolvaOtraOt, firmaTolvaPrimera),
     idCobertura(reportesIds.tolvaOtraOt, firmaTolvaSegunda),
     idCobertura(reportesIds.sincronizadoTarde, firmaTracto),
+    idCobertura(reportesIds.antiguoFueraVentana, firmaTracto),
     `directo-${appId}`
   ];
   let jobId = '';
@@ -649,6 +652,7 @@ test('cierre, reintento retroactivo y permisos funcionan con los emuladores', as
 
   const reportesIniciales = [
     [reportesIds.anterior, construirReporte(reportesIds.anterior, antes)],
+    [reportesIds.antiguoFueraVentana, construirReporte(reportesIds.antiguoFueraVentana, muyAntiguo)],
     [reportesIds.posterior, construirReporte(reportesIds.posterior, despues)],
     [reportesIds.otroComponente, construirReporte(reportesIds.otroComponente, antes, 'tolva1')],
     [reportesIds.legadoCoincidente, construirReporte(reportesIds.legadoCoincidente, antes)],
@@ -694,7 +698,13 @@ test('cierre, reintento retroactivo y permisos funcionan con los emuladores', as
   const cierre = await cierreResponse.json();
   assert.equal(cierre.done, true);
   assert.ok(cierre.cerrada_at);
+  assert.ok(cierre.desde_at);
+  assert.equal(
+    Date.parse(cierre.cerrada_at) - Date.parse(cierre.desde_at),
+    60 * 24 * 60 * 60 * 1000
+  );
   jobId = cierre.jobId;
+  assert.equal((await adminDb.collection('cierres_masivos_ot').doc(jobId).get()).get('desde_at'), cierre.desde_at);
 
   const otCerrada = await adminDb.collection('ordenes_trabajo').doc(otId).get();
   assert.equal(otCerrada.get('estatus'), 'TERMINADA');
@@ -707,6 +717,8 @@ test('cierre, reintento retroactivo y permisos funcionan con los emuladores', as
   assert.equal(coberturaAnterior.get('estado'), 'ATENDIDA');
   assert.equal((await adminDb.collection('falla_ot_cobertura')
     .doc(idCobertura(reportesIds.posterior, firmaTracto)).get()).exists, false);
+  assert.equal((await adminDb.collection('falla_ot_cobertura')
+    .doc(idCobertura(reportesIds.antiguoFueraVentana, firmaTracto)).get()).exists, false);
   assert.equal((await adminDb.collection('falla_ot_cobertura')
     .doc(idCobertura(reportesIds.otroComponente, firmaTolva)).get()).exists, false);
   assert.equal((await adminDb.collection('falla_ot_cobertura')
@@ -787,6 +799,10 @@ test('cierre, reintento retroactivo y permisos funcionan con los emuladores', as
   assert.ok((await repetida.json()).disponible_desde);
   assert.equal((await adminDb.collection('falla_ot_cobertura')
     .doc(idCobertura(reportesIds.sincronizadoTarde, firmaTracto)).get()).get('ot_id'), otId);
+  const coberturaAntiguaRetro = await adminDb.collection('falla_ot_cobertura')
+    .doc(idCobertura(reportesIds.antiguoFueraVentana, firmaTracto)).get();
+  assert.equal(coberturaAntiguaRetro.get('ot_id'), otId);
+  assert.equal(coberturaAntiguaRetro.get('estado'), 'ATENDIDA');
 
   const jobAdminSnapshot = await getDoc(doc(clientDb, 'cierres_masivos_ot', jobId));
   assert.equal(jobAdminSnapshot.exists(), true);
