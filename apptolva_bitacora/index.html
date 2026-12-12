@@ -66,9 +66,57 @@
         .section-content.active { display: block; animation: fadeIn 0.3s ease-out; }
         @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
         
-        .check-btn { font-size: 10px; font-weight: bold; padding: 8px 4px; transition: 0.2s; }
-        .check-btn.active-good { background-color: #16a34a; color: white; border-color: #16a34a; }
-        .check-btn.active-bad { background-color: #dc2626; color: white; border-color: #dc2626; }
+        .check-btn {
+            font-size: 12px;
+            font-weight: 800;
+            min-height: 44px;
+            min-width: 68px;
+            padding: 10px 12px;
+            border-radius: 0.5rem;
+            touch-action: manipulation;
+            transition: transform 0.1s, background-color 0.15s, border-color 0.15s, color 0.15s;
+        }
+        .check-btn:active { transform: scale(0.96); }
+        .check-btn.active-good { background-color: #16a34a; color: white; border-color: #16a34a; box-shadow: 0 1px 2px rgba(22, 163, 74, 0.25); }
+        .check-btn.active-bad { background-color: #dc2626; color: white; border-color: #dc2626; box-shadow: 0 1px 2px rgba(220, 38, 38, 0.25); }
+
+        .rev-item-row {
+            border-radius: 0.625rem;
+            padding: 0.625rem;
+            border: 1px solid #e2e8f0;
+            border-left: 4px solid #cbd5e1;
+            background-color: #f8fafc;
+            transition: background-color 0.15s, border-color 0.15s, box-shadow 0.2s;
+        }
+        .rev-item-row.is-pending {
+            border-color: #fde68a;
+            border-left-color: #f59e0b;
+            background-color: #fffbeb;
+        }
+        .rev-item-row.is-pending.is-alert-pending {
+            border-color: #f97316;
+            border-left-color: #ea580c;
+            background-color: #ffedd5;
+        }
+        .rev-item-row.is-ok {
+            border-color: #bbf7d0;
+            border-left-color: #16a34a;
+            background-color: #f0fdf4;
+        }
+        .rev-item-row.is-mal {
+            border-color: #fecaca;
+            border-left-color: #dc2626;
+            background-color: #fef2f2;
+        }
+        .rev-item-row.rev-item-focus {
+            box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.45);
+            animation: revPulse 0.7s ease-out 2;
+        }
+        @keyframes revPulse {
+            0% { transform: scale(1); }
+            45% { transform: scale(1.012); }
+            100% { transform: scale(1); }
+        }
         
         /* LOGIN */
         #login-overlay {
@@ -159,6 +207,38 @@
         html.dark #rt-tolva1.bg-white,
         html.dark #rt-dolly.bg-white,
         html.dark #rt-tolva2.bg-white { background-color: #334155; color: #fdba74; }
+        html.dark #rev-sticky-bar {
+            background-color: rgba(15, 23, 42, 0.96);
+            border-color: #334155;
+        }
+        html.dark .rev-item-row {
+            background-color: #0f172a;
+            border-color: #334155;
+            border-left-color: #475569;
+        }
+        html.dark .rev-item-row.is-pending {
+            background-color: rgba(120, 53, 15, 0.22);
+            border-color: #92400e;
+            border-left-color: #f59e0b;
+        }
+        html.dark .rev-item-row.is-pending.is-alert-pending {
+            background-color: rgba(154, 52, 18, 0.35);
+            border-color: #ea580c;
+            border-left-color: #fb923c;
+        }
+        html.dark .rev-item-row.is-ok {
+            background-color: rgba(20, 83, 45, 0.22);
+            border-color: #166534;
+            border-left-color: #22c55e;
+        }
+        html.dark .rev-item-row.is-mal {
+            background-color: rgba(127, 29, 29, 0.26);
+            border-color: #991b1b;
+            border-left-color: #ef4444;
+        }
+        html.dark .rev-fail-note {
+            border-color: #7f1d1d;
+        }
         html.dark .check-btn:not(.active-good):not(.active-bad) {
             background-color: #0f172a;
             color: #e2e8f0;
@@ -194,13 +274,10 @@
         /* MENU PRINCIPAL BOTONES */
         .menu-btn { transition: transform 0.1s; }
         .menu-btn:active { transform: scale(0.95); }
-        
-        /* AUTO-SAVE INDICATOR */
-        #save-indicator { position: fixed; bottom: 10px; right: 10px; background: rgba(0,0,0,0.7); color: white; padding: 5px 10px; border-radius: 20px; font-size: 10px; display: none; z-index: 100; }
 
         @media print {
             body { padding: 0; background: #fff; }
-            header, #login-overlay, #save-indicator, .no-print { display: none !important; }
+            header, #login-overlay, #rev-sticky-bar, .no-print { display: none !important; }
             .section-content:not(.active) { display: none !important; }
         }
     </style>
@@ -208,7 +285,6 @@
 <body class="text-slate-800">
 
     <p id="estado-catalogo-operadores" role="status" hidden class="bg-amber-100 px-4 py-3 text-sm text-amber-900"></p>
-    <div id="save-indicator"><i class="fas fa-save mr-1"></i> Guardado</div>
 
     <div id="login-overlay">
         <button type="button" id="theme-toggle-login" data-theme-toggle aria-pressed="false" aria-label="Cambiar a tema oscuro" title="Cambiar a tema oscuro" class="absolute right-4 top-4 inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-300 bg-white/95 text-slate-700 shadow-sm transition hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] dark:border-slate-600 dark:bg-slate-800 dark:text-amber-300 dark:hover:bg-slate-700">
@@ -412,17 +488,34 @@
                 </div>
             </div>
 
-            <div class="flex bg-slate-200 p-1 rounded-lg mb-4 sticky top-[70px] z-40 shadow-sm pdf-hide overflow-x-auto">
-                <button type="button" onclick="setRevTab('tracto')" id="rt-tracto" class="flex-1 py-3 px-2 text-[10px] font-black rounded shadow bg-white text-orange-700 whitespace-nowrap">TRACTO</button>
-                <button type="button" onclick="setRevTab('tolva1')" id="rt-tolva1" class="flex-1 py-3 px-2 text-[10px] font-black rounded text-gray-500 whitespace-nowrap">1ra. TOLVA</button>
-                <button type="button" onclick="setRevTab('dolly')" id="rt-dolly" class="flex-1 py-3 px-2 text-[10px] font-black rounded text-gray-500 whitespace-nowrap">DOLLY</button>
-                <button type="button" onclick="setRevTab('tolva2')" id="rt-tolva2" class="flex-1 py-3 px-2 text-[10px] font-black rounded text-gray-500 whitespace-nowrap">2da. TOLVA</button>
+            <div id="rev-sticky-bar" class="sticky top-[70px] z-40 -mx-4 px-2 py-1.5 mb-4 bg-slate-100/95 backdrop-blur border-y border-slate-200 shadow-sm pdf-hide no-print" style="top: var(--app-header-height, 70px);">
+                <div class="flex bg-slate-200 p-0.5 rounded-lg gap-0.5">
+                    <button type="button" onclick="setRevTab('tracto', { scroll: true })" id="rt-tracto" class="flex-1 min-w-0 py-1.5 px-1 text-[10px] font-black rounded shadow bg-white text-orange-700 whitespace-nowrap flex items-center justify-center gap-1"><span class="tab-label truncate">TRACTO</span><span id="rt-badge-tracto" class="tab-badge hidden"></span></button>
+                    <button type="button" onclick="setRevTab('tolva1', { scroll: true })" id="rt-tolva1" class="flex-1 min-w-0 py-1.5 px-1 text-[10px] font-black rounded text-gray-500 whitespace-nowrap flex items-center justify-center gap-1"><span class="tab-label truncate">1ra. TOLVA</span><span id="rt-badge-tolva1" class="tab-badge hidden"></span></button>
+                    <button type="button" onclick="setRevTab('dolly', { scroll: true })" id="rt-dolly" class="flex-1 min-w-0 py-1.5 px-1 text-[10px] font-black rounded text-gray-500 whitespace-nowrap flex items-center justify-center gap-1"><span class="tab-label truncate">DOLLY</span><span id="rt-badge-dolly" class="tab-badge hidden"></span></button>
+                    <button type="button" onclick="setRevTab('tolva2', { scroll: true })" id="rt-tolva2" class="flex-1 min-w-0 py-1.5 px-1 text-[10px] font-black rounded text-gray-500 whitespace-nowrap flex items-center justify-center gap-1"><span class="tab-label truncate">2da. TOLVA</span><span id="rt-badge-tolva2" class="tab-badge hidden"></span></button>
+                </div>
+                <div class="mt-1.5 flex items-center justify-between gap-1 flex-nowrap">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                        <span id="revProgressBanner" class="text-[10px] font-black text-slate-700 tabular-nums whitespace-nowrap truncate"></span>
+                        <span id="revTimerBadge" class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-extrabold bg-amber-100 text-amber-800 tabular-nums whitespace-nowrap shrink-0">⏱ 02:00</span>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <span id="revSaveStatus" aria-live="polite" class="inline-flex items-center gap-1 text-[10px] font-bold text-slate-500 whitespace-nowrap">
+                            <span id="revSaveDot" class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                            <span id="revSaveText">Guardado</span>
+                        </span>
+                        <button type="button" id="btnNextPending" onclick="irAlSiguientePendiente()" class="inline-flex items-center gap-1 rounded-full bg-orange-600 hover:bg-orange-700 active:scale-95 text-white px-2 py-1 text-[10px] font-black whitespace-nowrap shadow-sm transition">
+                            <span>Ir al sig. ↓</span>
+                        </button>
+                    </div>
+                </div>
             </div>
 
-            <div id="revListContainer" class="space-y-6 mb-6"></div>
+            <div id="revListContainer" class="space-y-4 mb-6"></div>
 
             <!-- FIRMAS DIGITALES COMPACTAS (MODAL PROFESIONAL) -->
-            <div class="border-t pt-4 mt-4">
+            <div id="seccionFirmas" class="border-t pt-4 mt-4">
                 <div class="flex justify-between items-center mb-3">
                     <label class="text-[10px] font-bold text-gray-600 uppercase flex items-center gap-1.5">
                         <i class="fas fa-file-signature text-orange-600"></i> Firmas Digitales de Conformidad
@@ -618,28 +711,76 @@
 
         // Pide a iOS/Safari no purgar el almacenamiento de la PWA.
         if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-        // iOS suspende la app sin avisar: guardar al ocultarse únicamente si no se está limpiando.
+        // iOS suspende la app sin avisar: guardar inmediatamente al ocultarse únicamente si no se está limpiando.
         document.addEventListener('visibilitychange', () => {
-            if (window.apptolvaAccesoActivo && !ignorarAutoGuardado && document.visibilityState === 'hidden') autoGuardar();
+            if (window.apptolvaAccesoActivo && !ignorarAutoGuardado && document.visibilityState === 'hidden') forzarGuardadoInmediato();
         });
         window.addEventListener('pagehide', () => {
-            if (window.apptolvaAccesoActivo && !ignorarAutoGuardado) autoGuardar();
+            if (window.apptolvaAccesoActivo && !ignorarAutoGuardado) forzarGuardadoInmediato();
         });
+        window.addEventListener('beforeunload', () => {
+            if (window.apptolvaAccesoActivo && !ignorarAutoGuardado) forzarGuardadoInmediato();
+        });
+
+        function actualizarAlturasSticky() {
+            const headerEl = document.querySelector('header');
+            const stickyEl = document.getElementById('rev-sticky-bar');
+            if (headerEl) {
+                document.documentElement.style.setProperty('--app-header-height', `${Math.round(headerEl.getBoundingClientRect().height)}px`);
+            }
+            if (stickyEl) {
+                document.documentElement.style.setProperty('--rev-sticky-height', `${Math.round(stickyEl.getBoundingClientRect().height)}px`);
+            }
+        }
 
         document.addEventListener('DOMContentLoaded', function() {
             try {
                 initModalCanvasEvents();
                 actualizarFirmasUI();
-                
-                const inputs = document.querySelectorAll('.save-me, textarea');
+                inicializarDelegacionChecklist();
+                actualizarAlturasSticky();
+                window.addEventListener('resize', actualizarAlturasSticky);
+                if (typeof ResizeObserver === 'function') {
+                    const ro = new ResizeObserver(actualizarAlturasSticky);
+                    const headerEl = document.querySelector('header');
+                    const stickyEl = document.getElementById('rev-sticky-bar');
+                    if (headerEl) ro.observe(headerEl);
+                    if (stickyEl) ro.observe(stickyEl);
+                }
+
+                const inputs = document.querySelectorAll('.save-me');
                 inputs.forEach(input => {
-                    input.addEventListener('input', autoGuardar);
+                    input.addEventListener('input', () => autoGuardar());
                 });
             } catch(e) { console.warn("Init error: ", e); }
         });
 
         // --- SISTEMA DE AUTO-GUARDADO Y LIMPIEZA REAL ---
-        function autoGuardar() {
+        const AUTO_SAVE_DEBOUNCE_MS = 900;
+        let autoSaveTimer = null;
+
+        function actualizarEstadoGuardadoUI(estado) {
+            const dot = document.getElementById('revSaveDot');
+            const txt = document.getElementById('revSaveText');
+            const wrap = document.getElementById('revSaveStatus');
+            if (!dot || !txt || !wrap) return;
+
+            if (estado === 'pending') {
+                dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse';
+                txt.textContent = 'Guardando…';
+                wrap.className = 'inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-300 whitespace-nowrap';
+            } else if (estado === 'error') {
+                dot.className = 'w-1.5 h-1.5 rounded-full bg-red-500';
+                txt.textContent = 'Sin guardar';
+                wrap.className = 'inline-flex items-center gap-1 text-[10px] font-bold text-red-600 dark:text-red-400 whitespace-nowrap';
+            } else {
+                dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-500';
+                txt.textContent = 'Guardado';
+                wrap.className = 'inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap';
+            }
+        }
+
+        function escribirBorradorLocal() {
             if (ignorarAutoGuardado) return;
             try {
                 revResults = filtrarResultadosChecklist(revResults);
@@ -654,12 +795,33 @@
                     data.inputs[el.id] = el.value;
                 });
                 localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-                const ind = document.getElementById('save-indicator');
-                if(ind) {
-                    ind.style.display = 'block';
-                    setTimeout(() => { ind.style.display = 'none'; }, 1000);
+                actualizarEstadoGuardadoUI('saved');
+            } catch(e) {
+                console.error("AutoSave error");
+                actualizarEstadoGuardadoUI('error');
+            }
+        }
+
+        function autoGuardar(opciones = {}) {
+            if (ignorarAutoGuardado) return;
+            if (opciones && opciones.inmediato) {
+                if (autoSaveTimer) {
+                    clearTimeout(autoSaveTimer);
+                    autoSaveTimer = null;
                 }
-            } catch(e) { console.error("AutoSave error"); }
+                escribirBorradorLocal();
+                return;
+            }
+            actualizarEstadoGuardadoUI('pending');
+            if (autoSaveTimer) clearTimeout(autoSaveTimer);
+            autoSaveTimer = setTimeout(() => {
+                autoSaveTimer = null;
+                escribirBorradorLocal();
+            }, AUTO_SAVE_DEBOUNCE_MS);
+        }
+
+        function forzarGuardadoInmediato() {
+            autoGuardar({ inmediato: true });
         }
 
         function guardarDatosChecklistParaBitacora(reporte) {
@@ -678,6 +840,11 @@
 
         function limpiarEstadoChecklistPorCompleto() {
             ignorarAutoGuardado = true;
+            if (autoSaveTimer) {
+                clearTimeout(autoSaveTimer);
+                autoSaveTimer = null;
+            }
+            mostrarAlertaPendientes = false;
 
             // 1. Vaciar objetos de resultados, observaciones y cronómetro en memoria
             revResults = {};
@@ -717,6 +884,8 @@
             setModalidad('full', true);
             setRevTab('tracto');
             actualizarFirmasUI();
+            actualizarTimerInspeccionUI();
+            actualizarEstadoGuardadoUI('saved');
             if (typeof window.aplicarPerfilOperadorChecklist === 'function') {
                 window.aplicarPerfilOperadorChecklist();
             }
@@ -826,11 +995,45 @@
         let obsData = { tracto: "", tolva1: "", dolly: "", tolva2: "" };
         let modalidadActual = 'full';
         let inicioInspeccionMs = null;
+        let mostrarAlertaPendientes = false;
+        let timerInspeccionInterval = null;
+        let delegacionChecklistLista = false;
+
+        function escaparHtmlAttr(valor) {
+            return String(valor ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+        }
+
+        function helpersPlantillaObs() {
+            const vc = window.ValidacionChecklist || {};
+            return {
+                asegurar: typeof vc.asegurarPlantillaFalla === 'function'
+                    ? vc.asegurarPlantillaFalla
+                    : (texto, item) => texto ? `${texto}\n- [${item}]: ` : `- [${item}]: `,
+                limpiarVacia: typeof vc.limpiarPlantillaFallaVacia === 'function'
+                    ? vc.limpiarPlantillaFallaVacia
+                    : (texto) => texto,
+                obtenerDetalle: typeof vc.obtenerDetalleFallaDeObservacion === 'function'
+                    ? vc.obtenerDetalleFallaDeObservacion
+                    : () => '',
+                actualizarDetalle: typeof vc.actualizarDetalleFallaEnObservacion === 'function'
+                    ? vc.actualizarDetalleFallaEnObservacion
+                    : (texto, item, detalle) => `${texto ? texto + '\n' : ''}- [${item}]: ${detalle}`,
+                limpiarTodasVacias: typeof vc.limpiarPlantillasVaciasObservacion === 'function'
+                    ? vc.limpiarPlantillasVaciasObservacion
+                    : (texto) => String(texto || '').trim()
+            };
+        }
 
         function asegurarInicioInspeccion() {
             if (!Number.isFinite(Number(inicioInspeccionMs)) || Number(inicioInspeccionMs) <= 0) {
                 inicioInspeccionMs = Date.now();
-                autoGuardar();
+                forzarGuardadoInmediato();
+                actualizarTimerInspeccionUI();
             }
         }
 
@@ -848,14 +1051,183 @@
             });
         }
 
+        function actualizarTimerInspeccionUI() {
+            const badge = document.getElementById('revTimerBadge');
+            if (!badge) return;
+            const vc = window.ValidacionChecklist || {};
+            const minimo = Number(vc.TIEMPO_MINIMO_INSPECCION_SEG) || 120;
+            const calc = typeof vc.calcularDuracionInspeccionSeg === 'function'
+                ? vc.calcularDuracionInspeccionSeg
+                : (ini, ahora) => (ini > 0 ? Math.max(0, Math.floor((ahora - ini) / 1000)) : 0);
+
+            const transcurrido = inicioInspeccionMs ? calc(inicioInspeccionMs, Date.now()) : 0;
+            const restante = Math.max(0, minimo - transcurrido);
+
+            if (restante === 0 && inicioInspeccionMs) {
+                badge.textContent = '✓ 2m OK';
+                badge.className = 'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 tabular-nums whitespace-nowrap shrink-0';
+                badge.title = 'Tiempo mínimo de inspección física de 2 minutos cumplido';
+            } else {
+                const mm = String(Math.floor(restante / 60)).padStart(2, '0');
+                const ss = String(restante % 60).padStart(2, '0');
+                badge.textContent = `⏱ ${mm}:${ss}`;
+                badge.className = 'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-extrabold bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 tabular-nums whitespace-nowrap shrink-0';
+                badge.title = `Tiempo mínimo obligatorio restante: ${restante}s`;
+            }
+        }
+
+        function iniciarIntervaloTimerInspeccion() {
+            if (timerInspeccionInterval) return;
+            actualizarTimerInspeccionUI();
+            timerInspeccionInterval = setInterval(actualizarTimerInspeccionUI, 1000);
+        }
+
+        function detenerIntervaloTimerInspeccion() {
+            if (timerInspeccionInterval) {
+                clearInterval(timerInspeccionInterval);
+                timerInspeccionInterval = null;
+            }
+        }
+
+        function actualizarBadgesCategoriasUI() {
+            const categorias = revData[currentRevTab] || [];
+            categorias.forEach((cat, idx) => {
+                const badge = document.getElementById(`rev-cat-badge-${idx}`);
+                if (!badge) return;
+                let marcados = 0;
+                let fallas = 0;
+                const total = (cat.i || []).length;
+                (cat.i || []).forEach((item) => {
+                    const est = revResults[`${currentRevTab}-${item}`];
+                    if (est === 'OK' || est === 'MAL' || est === 'NA') marcados++;
+                    if (est === 'MAL') fallas++;
+                });
+                const completo = total > 0 && marcados === total;
+                const fallaTxt = fallas > 0 ? ` · ${fallas} MAL` : '';
+                badge.textContent = completo ? `${marcados}/${total} ✓${fallaTxt}` : `${marcados}/${total}${fallaTxt}`;
+                if (fallas > 0) {
+                    badge.className = 'text-[10px] font-black px-2 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300 whitespace-nowrap';
+                } else if (completo) {
+                    badge.className = 'text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300 whitespace-nowrap';
+                } else {
+                    badge.className = 'text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 whitespace-nowrap';
+                }
+            });
+        }
+
         function actualizarProgresoRevisionUI() {
             const box = document.getElementById('revProgressBanner');
-            if (!box) return;
             const contar = window.ValidacionChecklist?.contarAvanceChecklist;
             if (typeof contar !== 'function') return;
             const avance = contar({ modalidad: modalidadActual, revData, revResults });
-            const sec = avance.porComponente[currentRevTab] || { marcados: 0, total: 0, fallas: 0 };
-            box.textContent = `Avance pestaña: ${sec.marcados}/${sec.total} · Total checklist: ${avance.marcados}/${avance.total}`;
+            const sec = avance.porComponente[currentRevTab] || { marcados: 0, total: 0, pendientes: 0, fallas: 0 };
+
+            if (box) {
+                box.innerHTML = `<span class="hidden sm:inline">Avance pestaña: </span>${sec.marcados}/${sec.total} · <span class="hidden sm:inline">Total checklist: </span>${avance.marcados}/${avance.total}`;
+                box.setAttribute('aria-label', `Avance pestaña: ${sec.marcados}/${sec.total} · Total checklist: ${avance.marcados}/${avance.total}`);
+            }
+
+            ['tracto', 'tolva1', 'dolly', 'tolva2'].forEach((compId) => {
+                const badge = document.getElementById(`rt-badge-${compId}`);
+                if (!badge) return;
+                const info = avance.porComponente[compId];
+                if (!info) {
+                    badge.className = 'tab-badge hidden';
+                    badge.textContent = '';
+                    return;
+                }
+                if (info.total > 0 && info.pendientes === 0) {
+                    badge.className = info.fallas > 0
+                        ? 'tab-badge inline-flex items-center justify-center rounded-full bg-red-600 text-white text-[9px] px-1 leading-tight'
+                        : 'tab-badge inline-flex items-center justify-center rounded-full bg-emerald-600 text-white text-[9px] px-1 leading-tight';
+                    badge.textContent = info.fallas > 0 ? `!${info.fallas}` : '✓';
+                } else if (info.fallas > 0) {
+                    badge.className = 'tab-badge inline-flex items-center justify-center rounded-full bg-red-100 text-red-700 dark:bg-red-950/80 dark:text-red-300 text-[9px] px-1 leading-tight';
+                    badge.textContent = `${info.fallas}`;
+                } else {
+                    badge.className = 'tab-badge hidden';
+                    badge.textContent = '';
+                }
+            });
+
+            const btnNext = document.getElementById('btnNextPending');
+            if (btnNext) {
+                if (sec.pendientes > 0) {
+                    btnNext.innerHTML = `<span class="sm:hidden">Faltan ${sec.pendientes} · Sig. ↓</span><span class="hidden sm:inline">Faltan ${sec.pendientes} · Ir al siguiente ↓</span>`;
+                    btnNext.className = 'inline-flex items-center gap-1 rounded-full bg-orange-600 hover:bg-orange-700 active:scale-95 text-white px-2 py-1 text-[10px] font-black whitespace-nowrap shadow-sm transition';
+                } else if (avance.pendientes > 0) {
+                    const orden = modalidadActual === 'sencillo' ? ['tracto', 'tolva1'] : ['tracto', 'tolva1', 'dolly', 'tolva2'];
+                    const otraPend = orden.find((id) => id !== currentRevTab && (avance.porComponente[id]?.pendientes || 0) > 0);
+                    const otraInfo = otraPend ? avance.porComponente[otraPend] : null;
+                    btnNext.innerHTML = `<span class="sm:hidden">Faltan ${avance.pendientes} · Otra →</span><span class="hidden sm:inline">${otraInfo ? `${otraInfo.etiqueta}: ${otraInfo.pendientes} pend. →` : `Faltan ${avance.pendientes} →`}</span>`;
+                    btnNext.className = 'inline-flex items-center gap-1 rounded-full bg-blue-600 hover:bg-blue-700 active:scale-95 text-white px-2 py-1 text-[10px] font-black whitespace-nowrap shadow-sm transition';
+                } else {
+                    btnNext.innerHTML = '<span>Listo ✓ · Firmas ↓</span>';
+                    btnNext.className = 'inline-flex items-center gap-1 rounded-full bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white px-2 py-1 text-[10px] font-black whitespace-nowrap shadow-sm transition';
+                }
+            }
+
+            const footerHint = document.getElementById('revFooterPendingHint');
+            if (footerHint) {
+                if (sec.pendientes > 0) {
+                    footerHint.textContent = `Quedan ${sec.pendientes} punto${sec.pendientes > 1 ? 's' : ''} sin marcar en esta pestaña.`;
+                    footerHint.className = 'text-[11px] font-bold text-amber-700 dark:text-amber-300 text-center mb-2';
+                } else {
+                    footerHint.textContent = '✓ Pestaña completada al 100%.';
+                    footerHint.className = 'text-[11px] font-bold text-emerald-700 dark:text-emerald-300 text-center mb-2';
+                }
+            }
+
+            actualizarTimerInspeccionUI();
+        }
+
+        function scrollAlElementoConOffset(el, margenExtra = 10) {
+            if (!el) return;
+            actualizarAlturasSticky();
+            const hHeader = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--app-header-height'), 10) || 70;
+            const hSticky = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--rev-sticky-height'), 10) || 82;
+            const top = el.getBoundingClientRect().top + window.scrollY - hHeader - hSticky - margenExtra;
+            window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+        }
+
+        function irAlSiguientePendiente(opciones = {}) {
+            const container = document.getElementById('revListContainer');
+            if (!container) return;
+            const pendientesActual = container.querySelectorAll('.rev-item-row.is-pending');
+
+            if (pendientesActual.length > 0) {
+                mostrarAlertaPendientes = true;
+                pendientesActual.forEach((row) => row.classList.add('is-alert-pending'));
+                const objetivo = pendientesActual[0];
+                scrollAlElementoConOffset(objetivo, 12);
+                objetivo.classList.remove('rev-item-focus');
+                void objetivo.offsetWidth;
+                objetivo.classList.add('rev-item-focus');
+                setTimeout(() => objetivo.classList.remove('rev-item-focus'), 1500);
+                const primerBoton = objetivo.querySelector('button.check-btn');
+                if (primerBoton && typeof primerBoton.focus === 'function') {
+                    setTimeout(() => primerBoton.focus({ preventScroll: true }), 220);
+                }
+                return;
+            }
+
+            if (!opciones.soloPestanaActual) {
+                const contar = window.ValidacionChecklist?.contarAvanceChecklist;
+                if (typeof contar === 'function') {
+                    const avance = contar({ modalidad: modalidadActual, revData, revResults });
+                    const orden = modalidadActual === 'sencillo' ? ['tracto', 'tolva1'] : ['tracto', 'tolva1', 'dolly', 'tolva2'];
+                    const siguientePend = orden.find((id) => id !== currentRevTab && (avance.porComponente[id]?.pendientes || 0) > 0);
+                    if (siguientePend) {
+                        mostrarAlertaPendientes = true;
+                        setRevTab(siguientePend, { scroll: false });
+                        setTimeout(() => irAlSiguientePendiente({ soloPestanaActual: true }), 40);
+                        return;
+                    }
+                }
+            }
+
+            const firmas = document.getElementById('seccionFirmas');
+            if (firmas) scrollAlElementoConOffset(firmas, 10);
         }
 
         function setModalidad(modo, omitirGuardado = false) {
@@ -866,6 +1238,7 @@
             const tabDolly = document.getElementById('rt-dolly');
             const tabTolva2 = document.getElementById('rt-tolva2');
             const tabTolva1 = document.getElementById('rt-tolva1');
+            const labelTolva1 = tabTolva1?.querySelector('.tab-label');
 
             if (modo === 'full') {
                 btnFull.classList.add('bg-orange-600', 'text-white', 'shadow');
@@ -875,7 +1248,7 @@
                 camposFull.forEach(el => el.style.display = '');
                 if (tabDolly) tabDolly.style.display = '';
                 if (tabTolva2) tabTolva2.style.display = '';
-                if (tabTolva1) tabTolva1.textContent = '1ra. TOLVA';
+                if (labelTolva1) labelTolva1.textContent = '1ra. TOLVA';
             } else {
                 btnSencillo.classList.add('bg-orange-600', 'text-white', 'shadow');
                 btnSencillo.classList.remove('text-gray-500');
@@ -884,11 +1257,12 @@
                 camposFull.forEach(el => { el.style.display = 'none'; el.value = ''; });
                 if (tabDolly) tabDolly.style.display = 'none';
                 if (tabTolva2) tabTolva2.style.display = 'none';
-                if (tabTolva1) tabTolva1.textContent = 'TOLVA';
+                if (labelTolva1) labelTolva1.textContent = 'TOLVA';
                 if (currentRevTab === 'dolly' || currentRevTab === 'tolva2') {
                     setRevTab('tracto');
                 }
             }
+            renderRevList();
             if (!omitirGuardado) autoGuardar();
         }
 
@@ -905,10 +1279,14 @@
                 asegurarInicioInspeccion();
                 renderRevList();
                 actualizarFirmasUI();
+                actualizarAlturasSticky();
+                iniciarIntervaloTimerInspeccion();
+            } else {
+                detenerIntervaloTimerInspeccion();
             }
         }
 
-        function setRevTab(mode) {
+        function setRevTab(mode, opciones = {}) {
             currentRevTab = mode;
             ['tracto','tolva1','dolly','tolva2'].forEach(m => {
                 const btn = document.getElementById('rt-'+m);
@@ -918,8 +1296,42 @@
                 }
             });
             renderRevList();
+            if (opciones && opciones.scroll) {
+                const lista = document.getElementById('revListContainer');
+                if (lista) scrollAlElementoConOffset(lista, 8);
+            }
         }
-        
+
+        function obtenerSiguientePasoPestana() {
+            if (currentRevTab === 'tracto') {
+                return {
+                    tipo: 'tab',
+                    destino: 'tolva1',
+                    texto: modalidadActual === 'sencillo' ? 'Continuar a TOLVA →' : 'Continuar a 1ra. TOLVA →'
+                };
+            }
+            if (currentRevTab === 'tolva1') {
+                if (modalidadActual === 'sencillo') {
+                    return { tipo: 'firmas', texto: 'Ir a Firmas y Enviar ↓' };
+                }
+                return { tipo: 'tab', destino: 'dolly', texto: 'Continuar a DOLLY →' };
+            }
+            if (currentRevTab === 'dolly') {
+                return { tipo: 'tab', destino: 'tolva2', texto: 'Continuar a 2da. TOLVA →' };
+            }
+            return { tipo: 'firmas', texto: 'Ir a Firmas y Enviar ↓' };
+        }
+
+        function avanzarDesdePiePestana() {
+            const paso = obtenerSiguientePasoPestana();
+            if (paso.tipo === 'tab' && paso.destino) {
+                setRevTab(paso.destino, { scroll: true });
+                return;
+            }
+            const firmas = document.getElementById('seccionFirmas');
+            if (firmas) scrollAlElementoConOffset(firmas, 10);
+        }
+
         function renderRevList() {
             const c = document.getElementById('revListContainer');
             if (!c) return;
@@ -931,55 +1343,171 @@
             if(currentRevTab === 'dolly') label = "CHECK LIST: DOLLY";
             if(currentRevTab === 'tracto') label = "CHECK LIST: TRACTO";
             
-            c.innerHTML += `<div class="bg-blue-50 p-2 text-center text-xs font-bold text-blue-800 mb-3 rounded border border-blue-200">${label}</div>`;
-
-            c.innerHTML += `
-                <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1 mb-4 bg-slate-50 p-2.5 rounded border border-slate-200">
-                    <span class="text-[11px] font-bold text-slate-700"><i class="fas fa-clipboard-check text-orange-600 mr-1"></i> Inspección punto por punto obligatoria (mín. 2 min)</span>
-                    <span id="revProgressBanner" class="text-[11px] font-black text-orange-700"></span>
-                </div>
-            `;
+            const { obtenerDetalle } = helpersPlantillaObs();
+            let bloquesHtml = `<div class="bg-blue-50 p-2 text-center text-xs font-bold text-blue-800 rounded border border-blue-200">${label}</div>`;
 
             if(revData[currentRevTab]) {
-                revData[currentRevTab].forEach(cat => {
-                    let html = `<div class="mb-4 bg-white p-3 rounded border border-gray-200 shadow-sm"><h3 class="text-xs font-black text-slate-500 mb-3 border-b pb-1">${cat.cat}</h3><div class="space-y-3">`;
+                revData[currentRevTab].forEach((cat, catIdx) => {
+                    let html = `<div class="rev-cat-card bg-white p-3 rounded-xl border border-gray-200 shadow-sm" data-cat-idx="${catIdx}">
+                        <div class="flex items-center justify-between gap-2 mb-3 border-b pb-1.5">
+                            <h3 class="text-xs font-black text-slate-500">${escaparHtmlAttr(cat.cat)}</h3>
+                            <span id="rev-cat-badge-${catIdx}" class="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 whitespace-nowrap">0/${cat.i.length}</span>
+                        </div>
+                        <div class="space-y-2.5">`;
                     cat.i.forEach(item => {
                         const k = `${currentRevTab}-${item}`;
                         const v = revResults[k];
+                        const stateClass = v === 'OK' ? 'is-ok' : v === 'MAL' ? 'is-mal' : `is-pending${mostrarAlertaPendientes ? ' is-alert-pending' : ''}`;
+                        const detalleItem = v === 'MAL' ? obtenerDetalle(obsData[currentRevTab], item) : '';
+                        const kAttr = escaparHtmlAttr(k);
+                        const itemAttr = escaparHtmlAttr(item);
                         html += `
-                        <div class="flex justify-between items-center">
-                            <span class="text-xs font-bold w-1/2">${item}</span>
-                            <div class="flex gap-1">
-                                <button type="button" onclick="setR('${k}','OK',this)" class="check-btn flex-1 rounded border border-gray-300 ${v==='OK'?'active-good':''}">BIEN</button>
-                                <button type="button" onclick="setR('${k}','MAL',this)" class="check-btn flex-1 rounded border border-gray-300 ${v==='MAL'?'active-bad':''}">MAL</button>
+                        <div class="rev-item-row ${stateClass}" data-rev-key="${kAttr}" data-rev-item="${itemAttr}">
+                            <div class="flex justify-between items-center gap-2">
+                                <span class="text-xs font-bold leading-snug flex-1 min-w-0">${escaparHtmlAttr(item)}</span>
+                                <div class="flex gap-2.5 shrink-0">
+                                    <button type="button" data-rev-action="OK" aria-pressed="${v==='OK'}" class="check-btn border border-gray-300 ${v==='OK'?'active-good':''}">BIEN</button>
+                                    <button type="button" data-rev-action="MAL" aria-pressed="${v==='MAL'}" class="check-btn border border-gray-300 ${v==='MAL'?'active-bad':''}">MAL</button>
+                                </div>
+                            </div>
+                            <div class="rev-fail-note ${v==='MAL'?'':'hidden'} mt-2 pt-2 border-t border-red-200">
+                                <label class="block text-[10px] font-bold text-red-700 dark:text-red-300 mb-1">¿Qué falla tiene "${escaparHtmlAttr(item)}"?</label>
+                                <input type="text" class="rev-fail-input w-full px-2.5 py-2 border border-red-300 rounded-lg text-xs" data-fail-item="${itemAttr}" value="${escaparHtmlAttr(detalleItem)}" placeholder="Ej. fuga, rota, floja, no enciende...">
                             </div>
                         </div>`;
                     });
-                    c.innerHTML += html + '</div></div>';
+                    bloquesHtml += html + '</div></div>';
                 });
             }
 
-            c.innerHTML += `
-                <div class="mt-4 p-3 bg-orange-50 border border-orange-200 rounded">
-                    <label class="text-[10px] font-bold text-orange-800 block mb-1">OBSERVACIONES ${label} (obligatorio mín. 8 caracteres si marcas MAL):</label>
+            const paso = obtenerSiguientePasoPestana();
+            const esPasoFinal = paso.tipo === 'firmas';
+            const btnFooterClasses = esPasoFinal
+                ? 'w-full min-h-[48px] rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-black text-sm px-4 py-3 shadow-md flex items-center justify-center gap-2 transition'
+                : 'w-full min-h-[48px] rounded-xl bg-orange-600 hover:bg-orange-700 active:scale-[0.99] text-white font-black text-sm px-4 py-3 shadow-md flex items-center justify-center gap-2 transition';
+
+            bloquesHtml += `
+                <div class="p-3 bg-orange-50 border border-orange-200 rounded-xl">
+                    <label for="revObsTextarea" class="text-[10px] font-bold text-orange-800 block mb-1">OBSERVACIONES ${label} (obligatorio mín. 8 caracteres si marcas MAL):</label>
                     <textarea 
-                        class="w-full p-2 border rounded text-xs" 
-                        rows="2" 
+                        id="revObsTextarea"
+                        class="w-full p-2.5 border rounded-lg text-xs" 
+                        rows="3" 
                         placeholder="Describe concretamente cualquier falla marcada..."
-                        oninput="saveObs('${currentRevTab}', this.value)"
-                    >${obsData[currentRevTab] || ''}</textarea>
+                    >${escaparHtmlAttr(obsData[currentRevTab] || '')}</textarea>
+                </div>
+                <div class="pt-1 pdf-hide no-print">
+                    <p id="revFooterPendingHint" class="text-[11px] font-bold text-center mb-2"></p>
+                    <button type="button" id="btnNextTabFooter" onclick="avanzarDesdePiePestana()" class="${btnFooterClasses}">
+                        <span>${paso.texto}</span>
+                    </button>
                 </div>
             `;
+
+            c.innerHTML = bloquesHtml;
+            actualizarBadgesCategoriasUI();
             actualizarProgresoRevisionUI();
+            actualizarAlturasSticky();
+        }
+
+        function sincronizarInputsFallaVisibles(origenInput = null) {
+            const container = document.getElementById('revListContainer');
+            if (!container) return;
+            const { obtenerDetalle } = helpersPlantillaObs();
+            container.querySelectorAll('.rev-fail-input').forEach((inp) => {
+                if (inp === origenInput || document.activeElement === inp) return;
+                const item = inp.dataset.failItem || '';
+                const detalle = obtenerDetalle(obsData[currentRevTab], item);
+                if (inp.value !== detalle) inp.value = detalle;
+            });
+        }
+
+        function inicializarDelegacionChecklist() {
+            if (delegacionChecklistLista) return;
+            const container = document.getElementById('revListContainer');
+            if (!container) return;
+            delegacionChecklistLista = true;
+
+            container.addEventListener('click', (event) => {
+                const btn = event.target.closest('button[data-rev-action]');
+                if (!btn) return;
+                const row = btn.closest('.rev-item-row');
+                if (!row) return;
+                const k = row.dataset.revKey;
+                const item = row.dataset.revItem;
+                const val = btn.dataset.revAction;
+                if (!k || !val) return;
+                setR(k, val, btn, item);
+            });
+
+            container.addEventListener('input', (event) => {
+                const target = event.target;
+                if (target.classList.contains('rev-fail-input')) {
+                    const item = target.dataset.failItem || '';
+                    const { actualizarDetalle } = helpersPlantillaObs();
+                    obsData[currentRevTab] = actualizarDetalle(obsData[currentRevTab], item, target.value);
+                    const textarea = document.getElementById('revObsTextarea');
+                    if (textarea && textarea.value !== obsData[currentRevTab]) {
+                        textarea.value = obsData[currentRevTab];
+                    }
+                    sincronizarInputsFallaVisibles(target);
+                    autoGuardar();
+                    return;
+                }
+                if (target.id === 'revObsTextarea') {
+                    saveObs(currentRevTab, target.value);
+                    sincronizarInputsFallaVisibles();
+                }
+            });
         }
         
-        function setR(k,val,btn) {
+        function setR(k, val, btn, itemExplicito = '') {
             asegurarInicioInspeccion();
             revResults[k] = val;
-            btn.parentElement.querySelectorAll('button').forEach(b => b.className = "check-btn flex-1 rounded border border-gray-300");
-            btn.className = `check-btn flex-1 rounded border ${val==='OK'?'active-good':'active-bad'}`;
+            const rowOrigen = btn?.closest('.rev-item-row');
+            const item = itemExplicito || rowOrigen?.dataset?.revItem || k.slice(currentRevTab.length + 1);
+
+            const { asegurar, limpiarVacia, obtenerDetalle } = helpersPlantillaObs();
+            if (val === 'MAL') {
+                obsData[currentRevTab] = asegurar(obsData[currentRevTab], item);
+            } else {
+                obsData[currentRevTab] = limpiarVacia(obsData[currentRevTab], item);
+            }
+
+            const textarea = document.getElementById('revObsTextarea');
+            if (textarea && textarea.value !== (obsData[currentRevTab] || '')) {
+                textarea.value = obsData[currentRevTab] || '';
+            }
+
+            const container = document.getElementById('revListContainer');
+            const filas = container ? Array.from(container.querySelectorAll('.rev-item-row')).filter((r) => r.dataset.revKey === k) : [];
+            filas.forEach((row) => {
+                row.classList.remove('is-pending', 'is-alert-pending', 'is-ok', 'is-mal');
+                row.classList.add(val === 'OK' ? 'is-ok' : 'is-mal');
+                row.querySelectorAll('button[data-rev-action]').forEach((b) => {
+                    const accion = b.dataset.revAction;
+                    const activo = accion === val;
+                    b.setAttribute('aria-pressed', String(activo));
+                    b.className = `check-btn border ${activo ? (val === 'OK' ? 'border-green-600 active-good' : 'border-red-600 active-bad') : 'border-gray-300'}`;
+                });
+                const failWrap = row.querySelector('.rev-fail-note');
+                const failInput = row.querySelector('.rev-fail-input');
+                if (failWrap) failWrap.classList.toggle('hidden', val !== 'MAL');
+                if (failInput && val === 'MAL') {
+                    failInput.value = obtenerDetalle(obsData[currentRevTab], item);
+                }
+            });
+
+            if (val === 'MAL' && rowOrigen) {
+                const inputActivo = rowOrigen.querySelector('.rev-fail-input');
+                if (inputActivo && !inputActivo.value.trim()) {
+                    setTimeout(() => inputActivo.focus({ preventScroll: true }), 40);
+                }
+            }
+
+            actualizarBadgesCategoriasUI();
             actualizarProgresoRevisionUI();
-            autoGuardar(); 
+            autoGuardar();
         }
 
         function saveObs(key, val) {
@@ -1053,11 +1581,48 @@
             hasStroke = false;
         }
 
+        function enfocarErrorValidacionChecklist(validacion) {
+            if (!validacion || validacion.ok) return;
+            if (validacion.avance && validacion.avance.pendientes > 0) {
+                mostrarAlertaPendientes = true;
+                const porComp = validacion.avance.porComponente || {};
+                if ((porComp[currentRevTab]?.pendientes || 0) > 0) {
+                    irAlSiguientePendiente({ soloPestanaActual: true });
+                } else {
+                    const orden = modalidadActual === 'sencillo' ? ['tracto', 'tolva1'] : ['tracto', 'tolva1', 'dolly', 'tolva2'];
+                    const compPend = orden.find((id) => (porComp[id]?.pendientes || 0) > 0);
+                    if (compPend) {
+                        setRevTab(compPend, { scroll: false });
+                        setTimeout(() => irAlSiguientePendiente({ soloPestanaActual: true }), 40);
+                    }
+                }
+                return;
+            }
+            const errObs = (validacion.errores || []).find((e) => e.startsWith('Observaciones de '));
+            if (errObs) {
+                const validarObs = window.ValidacionChecklist?.validarObservacionFalla;
+                const porComp = validacion.avance?.porComponente || {};
+                const orden = modalidadActual === 'sencillo' ? ['tracto', 'tolva1'] : ['tracto', 'tolva1', 'dolly', 'tolva2'];
+                const compObs = orden.find((id) => (porComp[id]?.fallas || 0) > 0 && typeof validarObs === 'function' && !validarObs(obsData[id]).valida);
+                if (compObs && compObs !== currentRevTab) setRevTab(compObs, { scroll: false });
+                setTimeout(() => {
+                    const primerInputFalla = document.querySelector('#revListContainer .rev-fail-note:not(.hidden) .rev-fail-input');
+                    const destino = primerInputFalla || document.getElementById('revObsTextarea');
+                    if (destino) {
+                        scrollAlElementoConOffset(destino, 16);
+                        destino.focus({ preventScroll: true });
+                    }
+                }, 40);
+            }
+        }
+
         function abrirModalFirma(tipo) {
             if (tipo === 'op') {
                 const validacion = validarCandadosChecklist();
                 if (!validacion.ok) {
-                    return alert("⚠️ Antes de firmar debes completar la inspección física:\n\n• " + validacion.errores.join("\n• "));
+                    alert("⚠️ Antes de firmar debes completar la inspección física:\n\n• " + validacion.errores.join("\n• "));
+                    enfocarErrorValidacionChecklist(validacion);
+                    return;
                 }
             }
             currentSigType = tipo;
@@ -1098,7 +1663,7 @@
             }
             cerrarModalFirma();
             actualizarFirmasUI();
-            autoGuardar();
+            forzarGuardadoInmediato();
         }
 
         function borrarFirmaGuardada(tipo) {
@@ -1107,7 +1672,7 @@
                 if (tipo === 'op2') delSig('apptolva_sig_op2');
                 if (tipo === 'sup') delSig('apptolva_sig_sup');
                 actualizarFirmasUI();
-                autoGuardar();
+                forzarGuardadoInmediato();
             }
         }
 
@@ -1242,9 +1807,12 @@
             // Validar candados anti-llenado rápido (completitud 100%, observaciones en fallas y tiempo mínimo 120s)
             const validacionChecklist = validarCandadosChecklist();
             if (!validacionChecklist.ok) {
-                return alert("⚠️ No se puede enviar el checklist todavía:\n\n• " + validacionChecklist.errores.join("\n• "));
+                alert("⚠️ No se puede enviar el checklist todavía:\n\n• " + validacionChecklist.errores.join("\n• "));
+                enfocarErrorValidacionChecklist(validacionChecklist);
+                return;
             }
             const duracionInspeccionSeg = validacionChecklist.duracionInspeccionSeg;
+            forzarGuardadoInmediato();
 
             // Validar firma del operador obligatoria
             const firmaOpImg = getSig('apptolva_sig_op') || '';
@@ -1324,10 +1892,18 @@
                 ];
                 const secciones = modalidadActual === 'sencillo' ? seccionesSencillo : seccionesFull;
 
+                const { limpiarTodasVacias } = helpersPlantillaObs();
+                const obsLimpias = {
+                    tracto: limpiarTodasVacias(obsData.tracto),
+                    tolva1: limpiarTodasVacias(obsData.tolva1),
+                    dolly: limpiarTodasVacias(obsData.dolly),
+                    tolva2: limpiarTodasVacias(obsData.tolva2)
+                };
+
                 const checklistData = secciones.map((sec) => ({
                     id: sec.id,
                     titulo: sec.titulo,
-                    observacion: obsData[sec.id] || '',
+                    observacion: obsLimpias[sec.id] || '',
                     categorias: (revData[sec.id] || []).map((cat) => ({
                         cat: cat.cat,
                         items: cat.i.map((item) => ({ item, estado: revResults[sec.id + '-' + item] || '' }))
@@ -1428,7 +2004,7 @@
                     firmaSup: firmaSupImg,
                     fallas: fallasDetectadas,
                     ticketsFallas: ticketsFallas,
-                    observaciones: obsData,
+                    observaciones: obsLimpias,
                     duracionInspeccionSeg: duracionInspeccionSeg,
                     priority: fallasDetectadas.length ? "alta" : "baja"
                 };
@@ -1726,7 +2302,12 @@
             calcularDuracionInspeccionSeg,
             contarAvanceChecklist,
             validarObservacionFalla,
-            validarChecklistAntesDeEnviar
+            validarChecklistAntesDeEnviar,
+            asegurarPlantillaFalla,
+            limpiarPlantillaFallaVacia,
+            obtenerDetalleFallaDeObservacion,
+            actualizarDetalleFallaEnObservacion,
+            limpiarPlantillasVaciasObservacion
         } from "./js/validacionChecklist.js";
         window.ValidacionChecklist = {
             TIEMPO_MINIMO_INSPECCION_SEG,
@@ -1734,10 +2315,18 @@
             calcularDuracionInspeccionSeg,
             contarAvanceChecklist,
             validarObservacionFalla,
-            validarChecklistAntesDeEnviar
+            validarChecklistAntesDeEnviar,
+            asegurarPlantillaFalla,
+            limpiarPlantillaFallaVacia,
+            obtenerDetalleFallaDeObservacion,
+            actualizarDetalleFallaEnObservacion,
+            limpiarPlantillasVaciasObservacion
         };
         if (typeof window.actualizarProgresoRevisionUI === 'function') {
             window.actualizarProgresoRevisionUI();
+        }
+        if (typeof window.renderRevList === 'function' && document.getElementById('view-rev')?.classList.contains('active')) {
+            window.renderRevList();
         }
        
         const firebaseConfig = getFirebaseConfig();

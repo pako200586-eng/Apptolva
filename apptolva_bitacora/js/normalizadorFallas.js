@@ -11,6 +11,8 @@
     'limpio', 'normal', 'todo bien', 'correcto', 's/n', 'nada', 'sin fallas'
   ];
 
+  const RE_LINEA_PLANTILLA = /^\s*[-•*]?\s*\[([^\]\n]+)\]\s*:\s*(.*)$/;
+
   function normalizarTexto(texto) {
     return String(texto || '')
       .toLowerCase()
@@ -182,19 +184,42 @@
 
     COMPONENTES.forEach((comp) => {
       const catalogo = resolverCatalogo(comp.catKey);
-      const textoNota = String(obsMap[comp.key] || '').trim();
+      const textoNotaCrudo = String(obsMap[comp.key] || '').trim();
+      const lineasNota = textoNotaCrudo ? textoNotaCrudo.split(/\r?\n+/) : [];
+      const lineasContextoLimpias = [];
+      const notasPorItem = [];
+      const frasesNota = [];
+
+      lineasNota.forEach((linea) => {
+        const matchPlantilla = RE_LINEA_PLANTILLA.exec(linea);
+        if (matchPlantilla) {
+          const itemEtiqueta = matchPlantilla[1].trim();
+          const detalleEtiqueta = matchPlantilla[2].trim();
+          const detalleNorm = normalizarTexto(detalleEtiqueta);
+          if (!detalleEtiqueta || TEXTOS_DESCARTABLES.includes(detalleNorm)) {
+            return;
+          }
+          lineasContextoLimpias.push(`- [${itemEtiqueta}]: ${detalleEtiqueta}`);
+          notasPorItem.push({ itemEtiqueta, detalleEtiqueta });
+          return;
+        }
+
+        const lineaTrim = linea.trim();
+        if (!lineaTrim) return;
+        lineasContextoLimpias.push(lineaTrim);
+        lineaTrim.split(/[,;]+|\.{2,}|\.\s+/)
+          .map((frase) => frase.trim())
+          .filter((frase) => frase.length >= 3 && !TEXTOS_DESCARTABLES.includes(normalizarTexto(frase)))
+          .forEach((frase) => frasesNota.push(frase));
+      });
+
+      const textoNota = lineasContextoLimpias.join('\n').trim();
       const textoNorm = normalizarTexto(textoNota);
       const tieneNotaValida = !TEXTOS_DESCARTABLES.includes(textoNorm) && textoNorm.length >= 3;
 
       if (tieneNotaValida) {
         observacionesContexto.push({ componente: comp.nombre, texto: textoNota });
       }
-
-      const frasesNota = tieneNotaValida
-        ? textoNota.split(/[,;\n]+|\.{2,}|\.\s+/)
-          .map((frase) => frase.trim())
-          .filter((frase) => frase.length >= 3 && !TEXTOS_DESCARTABLES.includes(normalizarTexto(frase)))
-        : [];
 
       const fallasComp = [];
       const vistas = new Set();
@@ -219,6 +244,19 @@
           detalles: [],
           origen: 'CHECKLIST'
         });
+      });
+
+      notasPorItem.forEach(({ itemEtiqueta, detalleEtiqueta }) => {
+        const itemNorm = normalizarTexto(itemEtiqueta);
+        const exactas = fallasComp.filter((f) => normalizarTexto(f.itemReportado) === itemNorm);
+        if (exactas.length > 0) {
+          exactas.forEach((falla) => {
+            agregarDetalle(falla, detalleEtiqueta);
+            falla.origen = 'CHECKLIST + OBSERVACIÓN';
+          });
+        } else if (detalleEtiqueta.length >= 3) {
+          frasesNota.push(`${itemEtiqueta}: ${detalleEtiqueta}`);
+        }
       });
 
       // Cada frase de la nota se relaciona con las fallas ya marcadas (por palabra o por categoría del catálogo)

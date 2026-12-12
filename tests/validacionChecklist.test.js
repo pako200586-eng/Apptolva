@@ -4,11 +4,21 @@ import { readFileSync } from 'node:fs';
 import {
   MIN_CARACTERES_OBS_FALLA,
   TIEMPO_MINIMO_INSPECCION_SEG,
+  actualizarDetalleFallaEnObservacion,
+  asegurarPlantillaFalla,
   calcularDuracionInspeccionSeg,
   contarAvanceChecklist,
+  extraerTextoRealObservacion,
+  limpiarPlantillaFallaVacia,
+  limpiarPlantillasVaciasObservacion,
+  obtenerDetalleFallaDeObservacion,
   validarChecklistAntesDeEnviar,
   validarObservacionFalla
 } from '../apptolva_bitacora/js/validacionChecklist.js';
+import '../apptolva_bitacora/js/catalogoBachoco.js';
+import '../apptolva_bitacora/js/normalizadorFallas.js';
+import { crearFirmaFalla } from '../apptolva_bitacora/js/firmaFalla.js';
+import { extraerFallasReporte } from '../netlify/functions/cerrar-fallas-repetidas.js';
 
 const REV_DATA_SAMPLE = {
   tracto: [{ cat: 'MOTOR', i: ['Nivel de aceite', 'Bandas'] }],
@@ -142,4 +152,104 @@ test('index.html elimina el llenado masivo y guarda duracionInspeccionSeg dentro
   assert.doesNotMatch(html, /onclick="markAllOk\(\)"/);
   assert.match(html, /duracionInspeccionSeg:\s*duracionInspeccionSeg/);
   assert.match(html, /validarCandadosChecklist\(\)/);
+});
+
+test('auto-plantilla de fallas no duplica ítems, descuenta prefijos al validar y limpia líneas vacías al pasar a BIEN', () => {
+  // Al marcar MAL en Matracas y Mangueras (incluso dos veces Mangueras por aparecer en dos categorías), no duplica la línea.
+  let obs = asegurarPlantillaFalla('', 'Matracas');
+  assert.equal(obs, '- [Matracas]: ');
+  obs = asegurarPlantillaFalla(obs, 'Mangueras');
+  obs = asegurarPlantillaFalla(obs, 'Mangueras');
+  assert.equal(obs, '- [Matracas]: \n- [Mangueras]: ');
+
+  // Los prefijos vacíos o con relleno no pasan el candado de 8 caracteres reales.
+  assert.equal(extraerTextoRealObservacion(obs), '');
+  assert.equal(validarObservacionFalla(obs).valida, false);
+  assert.equal(validarObservacionFalla('- [Luces de navegación]: ok').valida, false);
+  assert.equal(validarObservacionFalla('- [Poleas]: ...').valida, false);
+
+  // Actualizar detalle desde la mini nota contextual sincroniza la línea sin duplicarla.
+  obs = actualizarDetalleFallaEnObservacion(obs, 'Mangueras', 'Fuga de aire en acople');
+  assert.equal(obtenerDetalleFallaDeObservacion(obs, 'Mangueras'), 'Fuga de aire en acople');
+  assert.equal(obs, '- [Matracas]: \n- [Mangueras]: Fuga de aire en acople');
+  assert.equal(validarObservacionFalla(obs).valida, true);
+
+  // Cambiar Matracas a BIEN elimina su línea vacía pero conserva Mangueras con texto; cambiar Mangueras a BIEN NO borra texto escrito.
+  obs = limpiarPlantillaFallaVacia(obs, 'Matracas');
+  assert.equal(obs, '- [Mangueras]: Fuga de aire en acople');
+  obs = limpiarPlantillaFallaVacia(obs, 'Mangueras');
+  assert.equal(obs, '- [Mangueras]: Fuga de aire en acople');
+
+  // limpiarPlantillasVaciasObservacion solo limpia las plantillas vacías antes de PDF/Firestore.
+  const mixto = '- [Poleas]: \n- [Matracas]: Desajustada eje 2\n- [ABS]: ';
+  assert.equal(limpiarPlantillasVaciasObservacion(mixto), '- [Matracas]: Desajustada eje 2');
+});
+
+test('normalizadorFallas y firmaFalla clasifican líneas "- [Item]: detalle" en su sistema real y no en GENERAL', () => {
+  const reporte = {
+    report_type: 'checklist',
+    payload: {
+      unitId: '14132',
+      tolva1: '14107',
+      checklistData: [
+        {
+          id: 'tracto',
+          titulo: 'TRACTO CAMIÓN',
+          categorias: [
+            { cat: 'MOTOR', items: [{ item: 'Poleas', estado: 'MAL' }] },
+            { cat: 'ELÉCTRICO', items: [{ item: 'Luces de navegación', estado: 'MAL' }] },
+            { cat: 'FRENOS', items: [{ item: 'Matracas', estado: 'MAL' }, { item: 'ABS', estado: 'MAL' }] }
+          ]
+        }
+      ],
+      observaciones: {
+        tracto: [
+          '- [Poleas]: Polea tensora con juego y ruido',
+          '- [Luces de navegación]: Foco izquierdo fundido, sin prender',
+          '- [Matracas]: Desajustada eje trasero, hace ruido',
+          '- [ABS]: Testigo encendido en tablero',
+          '- [Bandas]: '
+        ].join('\n')
+      }
+    }
+  };
+
+  const resultado = globalThis.procesarReporteFallas(reporte);
+  assert.equal(resultado.fallas.length, 4);
+  assert.ok(resultado.fallas.every((f) => f.categoria !== 'GENERAL / REVISIÓN TALLER'));
+  assert.ok(resultado.fallas.every((f) => f.origen === 'CHECKLIST + OBSERVACIÓN'));
+
+  const porItem = Object.fromEntries(resultado.fallas.map((f) => [f.itemReportado, f]));
+  assert.equal(porItem['Poleas'].sistema, 'MOTOR');
+  assert.match(porItem['Poleas'].descripcion, /Polea tensora con juego y ruido/);
+  assert.equal(porItem['Luces de navegación'].sistema, 'ELÉCTRICO');
+  assert.match(porItem['Luces de navegación'].descripcion, /Foco izquierdo fundido, sin prender/);
+  assert.equal(porItem['Matracas'].sistema, 'FRENOS');
+  assert.match(porItem['Matracas'].descripcion, /Desajustada eje trasero, hace ruido/);
+  assert.equal(porItem['ABS'].sistema, 'FRENOS');
+  assert.match(porItem['ABS'].descripcion, /Testigo encendido en tablero/);
+
+  // Las líneas vacías de plantilla no ensucian las observaciones de contexto.
+  assert.doesNotMatch(resultado.observaciones[0].texto, /\[Bandas\]/);
+
+  // Las firmas generadas en servidor coinciden exactamente con crearFirmaFalla.
+  const firmasServidor = extraerFallasReporte(reporte).map((f) => f.firma);
+  assert.deepEqual(firmasServidor, [
+    crearFirmaFalla({ unidad: '14132', componente: 'tracto', sistema: 'MOTOR', item: 'Poleas' }),
+    crearFirmaFalla({ unidad: '14132', componente: 'tracto', sistema: 'ELÉCTRICO', item: 'Luces de navegación' }),
+    crearFirmaFalla({ unidad: '14132', componente: 'tracto', sistema: 'FRENOS', item: 'Matracas' }),
+    crearFirmaFalla({ unidad: '14132', componente: 'tracto', sistema: 'FRENOS', item: 'ABS' })
+  ]);
+});
+
+test('index.html incluye barra sticky compacta, timer en vivo, guardado silencioso con debounce y navegación al pie', () => {
+  const html = readFileSync(new URL('../apptolva_bitacora/index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="rev-sticky-bar"/);
+  assert.match(html, /id="revTimerBadge"/);
+  assert.match(html, /id="revSaveStatus"/);
+  assert.match(html, /id="btnNextPending"/);
+  assert.match(html, /id="btnNextTabFooter"/);
+  assert.match(html, /AUTO_SAVE_DEBOUNCE_MS\s*=\s*900/);
+  assert.match(html, /forzarGuardadoInmediato\(\)/);
+  assert.doesNotMatch(html, /id="save-indicator"/);
 });

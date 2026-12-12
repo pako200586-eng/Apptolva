@@ -1,6 +1,7 @@
 export const TIEMPO_MINIMO_INSPECCION_SEG = 120;
 export const MIN_CARACTERES_OBS_FALLA = 8;
 export const ESTADOS_REACTIVO_VALIDOS = Object.freeze(['OK', 'MAL', 'NA']);
+export const RE_LINEA_PLANTILLA_FALLA = /^\s*[-•*]?\s*\[([^\]\n]+)\]\s*:\s*(.*)$/;
 
 const ETIQUETAS_COMPONENTE = Object.freeze({
   tracto: 'Tracto',
@@ -36,8 +37,117 @@ export function calcularDuracionInspeccionSeg(inicioInspeccionMs, ahoraMs = Date
   return Math.max(0, Math.floor((ahora - inicio) / 1000));
 }
 
+export function normalizarClaveItemPlantilla(item) {
+  return String(item || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+export function extraerTextoRealObservacion(texto) {
+  return String(texto || '')
+    .split(/\r?\n/)
+    .map((linea) => {
+      const match = RE_LINEA_PLANTILLA_FALLA.exec(linea);
+      return (match ? match[2] : linea).trim();
+    })
+    .filter(Boolean)
+    .join(' ');
+}
+
+export function asegurarPlantillaFalla(texto, item) {
+  const original = String(texto || '');
+  const etiqueta = String(item || '').trim();
+  const clave = normalizarClaveItemPlantilla(etiqueta);
+  if (!clave) return original;
+
+  const lineas = original.split(/\r?\n/);
+  const yaExiste = lineas.some((linea) => {
+    const match = RE_LINEA_PLANTILLA_FALLA.exec(linea);
+    return match && normalizarClaveItemPlantilla(match[1]) === clave;
+  });
+  if (yaExiste) return original;
+
+  const nuevaLinea = `- [${etiqueta}]: `;
+  if (!original.trim()) return nuevaLinea;
+  return `${original.replace(/[\r\n]+$/, '')}\n${nuevaLinea}`;
+}
+
+export function limpiarPlantillaFallaVacia(texto, item) {
+  const original = String(texto || '');
+  const clave = normalizarClaveItemPlantilla(item);
+  if (!clave || !original) return original;
+
+  const restantes = original.split(/\r?\n/).filter((linea) => {
+    const match = RE_LINEA_PLANTILLA_FALLA.exec(linea);
+    if (!match) return true;
+    if (normalizarClaveItemPlantilla(match[1]) !== clave) return true;
+    return match[2].trim().length > 0;
+  });
+
+  if (!restantes.some((linea) => linea.trim() !== '')) return '';
+  return restantes.join('\n').replace(/^[\r\n]+|[\r\n]+$/g, '');
+}
+
+export function obtenerDetalleFallaDeObservacion(texto, item) {
+  const clave = normalizarClaveItemPlantilla(item);
+  if (!clave) return '';
+
+  const lineas = String(texto || '').split(/\r?\n/);
+  for (const linea of lineas) {
+    const match = RE_LINEA_PLANTILLA_FALLA.exec(linea);
+    if (match && normalizarClaveItemPlantilla(match[1]) === clave) {
+      return match[2];
+    }
+  }
+  return '';
+}
+
+export function actualizarDetalleFallaEnObservacion(texto, item, detalle = '') {
+  const original = String(texto || '');
+  const etiqueta = String(item || '').trim();
+  const clave = normalizarClaveItemPlantilla(etiqueta);
+  if (!clave) return original;
+
+  const detalleUnaLinea = String(detalle ?? '').replace(/[\r\n]+/g, ' ');
+  const lineaActualizada = `- [${etiqueta}]: ${detalleUnaLinea}`;
+  if (!original.trim()) return lineaActualizada;
+
+  let reemplazada = false;
+  const nuevasLineas = [];
+  for (const linea of original.split(/\r?\n/)) {
+    const match = RE_LINEA_PLANTILLA_FALLA.exec(linea);
+    if (match && normalizarClaveItemPlantilla(match[1]) === clave) {
+      if (!reemplazada) {
+        nuevasLineas.push(lineaActualizada);
+        reemplazada = true;
+      }
+      continue;
+    }
+    nuevasLineas.push(linea);
+  }
+
+  if (!reemplazada) nuevasLineas.push(lineaActualizada);
+  return nuevasLineas.join('\n').replace(/^[\r\n]+/, '');
+}
+
+export function limpiarPlantillasVaciasObservacion(texto) {
+  const original = String(texto || '');
+  if (!original.trim()) return '';
+
+  const filtradas = original.split(/\r?\n/).filter((linea) => {
+    const match = RE_LINEA_PLANTILLA_FALLA.exec(linea);
+    if (!match) return linea.trim().length > 0;
+    return match[2].trim().length > 0;
+  });
+
+  return filtradas.join('\n').trim();
+}
+
 export function validarObservacionFalla(texto) {
-  const crudo = String(texto || '').trim();
+  const crudo = extraerTextoRealObservacion(texto);
   const alfanumericos = crudo.match(/[A-Za-z0-9ÁÉÍÓÚáéíóúÑñÜü]/g) || [];
 
   if (alfanumericos.length < MIN_CARACTERES_OBS_FALLA) {
