@@ -4,10 +4,15 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import * as catalogoEquipos from '../apptolva_bitacora/js/catalogoEquipos.js';
 import {
+  ADVERTENCIA_MULTI_FALLA,
+  ADVERTENCIA_OT_POSTERIOR,
+  compactarOrdenActiva,
   construirActualizacionCierreOT,
+  construirExportacionOTsActivas,
   esOrdenAbierta,
   extraerRegistrosJsonCierres,
   fechaHoyLocalMX,
+  filtrarOrdenesActivas,
   normalizarFechaRealizacionMX,
   normalizarRegistroCierre,
   normalizarUnidadOT,
@@ -241,7 +246,7 @@ test('admin.html restricts batch OT controls and CSV/PDF exports exclusively to 
     'gestion-operadores', 'gestionOperadoresBtn', 'depurarFallasBtn', 'auditFirestoreBtn',
     'backupFirestoreBtn', 'btn-vista-catalogo', 'vista-catalogo', 'btn-vista-ranking',
     'vista-ranking', 'btn-vista-reportes', 'cargarMasAntiguos', 'firestoreAudit',
-    'downloadFirestoreAudit', 'exportCsv', 'exportPdf', 'btnImportarCierresOT', 'btnOTRapida',
+    'downloadFirestoreAudit', 'exportCsv', 'exportPdf', 'btnImportarCierresOT', 'btnExportarOTsActivas', 'btnOTRapida',
     'btnCerrarSeleccionadasOT', 'th-ot-select', 'herramientas-menu-wrap'
   ];
   const elements = Object.fromEntries(ids.map((id) => [id, element(true)]));
@@ -269,13 +274,14 @@ test('admin.html restricts batch OT controls and CSV/PDF exports exclusively to 
   );
 
   const hidden = (id) => elements[id].classList.contains('hidden');
-  const restringidos = ['exportCsv', 'exportPdf', 'btnImportarCierresOT', 'btnOTRapida', 'btnCerrarSeleccionadasOT', 'th-ot-select', 'herramientas-menu-wrap'];
+  const restringidos = ['exportCsv', 'exportPdf', 'btnImportarCierresOT', 'btnExportarOTsActivas', 'btnOTRapida', 'btnCerrarSeleccionadasOT', 'th-ot-select', 'herramientas-menu-wrap'];
 
   // Otro admin NO puede ver botones restringidos aunque tenga rol admin
   context.aplicarPermisosDeInterfaz();
   assert.equal(context.esCorreoSuperAdmin(), false);
   assert.equal(ultimaVisibilidadSeleccion, false);
   restringidos.forEach((id) => assert.equal(hidden(id), true, `${id} debe estar oculto para otro admin`));
+  assert.equal(elements.btnExportarOTsActivas.disabled, true);
 
   // frank@apptolva.com (incluso con mayúsculas/espacios) SÍ puede verlos
   auth.currentUser = { email: '  FRANK@APPTOLVA.COM ' };
@@ -284,6 +290,7 @@ test('admin.html restricts batch OT controls and CSV/PDF exports exclusively to 
   assert.equal(context.esCorreoSuperAdmin(), true);
   assert.equal(ultimaVisibilidadSeleccion, true);
   restringidos.forEach((id) => assert.equal(hidden(id), false, `${id} debe ser visible para frank@apptolva.com`));
+  assert.equal(elements.btnExportarOTsActivas.disabled, false);
 
   // Sin sesión vuelve a ocultar todo
   auth.currentUser = null;
@@ -291,6 +298,7 @@ test('admin.html restricts batch OT controls and CSV/PDF exports exclusively to 
   assert.equal(context.esCorreoSuperAdmin(), false);
   assert.equal(ultimaVisibilidadSeleccion, false);
   restringidos.forEach((id) => assert.equal(hidden(id), true, `${id} debe ocultarse sin sesión`));
+  assert.equal(elements.btnExportarOTsActivas.disabled, true);
 
   // Verifica que exportCsv, exportPdf y handlers de lote validen esCorreoSuperAdmin() y nunca escriban directo a cierres_masivos_ot
   assert.match(html, /\$\('exportCsv'\)\.addEventListener\('click',\s*\(\)\s*=>\s*\{\s*if\s*\(!esCorreoSuperAdmin\(\)\)/);
@@ -298,6 +306,7 @@ test('admin.html restricts batch OT controls and CSV/PDF exports exclusively to 
   assert.match(html, /id="exportCsv"[^>]*class="hidden\b/);
   assert.match(html, /id="exportPdf"[^>]*class="hidden\b/);
   assert.match(html, /id="btnImportarCierresOT"[^>]*class="hidden\b/);
+  assert.match(html, /id="btnExportarOTsActivas"[^>]*class="hidden\b/);
   assert.match(html, /id="btnOTRapida"[^>]*class="hidden\b/);
   assert.match(html, /id="btnCerrarSeleccionadasOT"[^>]*class="hidden\b/);
   assert.doesNotMatch(html, /doc\(db,\s*['"]cierres_masivos_ot['"]/);
@@ -638,4 +647,307 @@ test('OT multi-falla o con sistemas ajenos queda desmarcada por defecto con adve
   assert.equal(simple.orden.id, 'ot-simple');
   assert.equal(simple.seleccionadaPorDefecto, true);
   assert.equal(simple.advertencia, '');
+});
+
+test('evita duplicar OT directa cuando ya existe una OT TERMINADA o CERRADA equivalente', () => {
+  const ordenesExistentes = [
+    {
+      id: 'ot-642',
+      folio_ot: 642,
+      unidad: '13817',
+      estatus: 'TERMINADA',
+      sistema: 'FRENOS',
+      fecha_realizacion: '2026-12-05',
+      descripcion_falla: 'TRACTOCAMIÓN 13817 | FRENOS: Ajuste de balatas y revisión de cámaras',
+      comentarios_ejecutor: 'Ajuste de balatas y revisión de cámaras'
+    },
+    {
+      id: 'ot-643',
+      folio_ot: 643,
+      unidad: '',
+      unidad_busqueda: '14118',
+      tolva1: '14118',
+      estatus: 'CERRADA',
+      sistema: 'ESTRUCTURA',
+      fecha_realizacion: '2026-12-05',
+      descripcion_falla: 'TOLVA 14118 | ESTRUCTURA: Soldadura de bisagra en compuerta trasera',
+      comentarios_ejecutor: 'Soldadura de bisagra en compuerta trasera\nEvidencia: Foto WhatsApp'
+    }
+  ];
+
+  const plan = planearImportacionCierresOT({
+    ordenesAbiertas: [],
+    ordenesCerradas: ordenesExistentes,
+    permitirCrearDirecta: true,
+    ahora: '2026-12-10T18:00:00Z',
+    registros: [
+      // Coincide normalizando mayúsculas, espacios y acentos con OT-642 (TERMINADA)
+      {
+        unidad: 'T13817',
+        sistemas: ['FRENOS'],
+        palabrasClave: ['balatas'],
+        fechaRealizacion: '05/12/2026',
+        comentariosEjecutor: '  AJUSTE   DE BALATAS Y REVISION DE CAMARAS  '
+      },
+      // Tolva que coincide con OT-643 (CERRADA) pese a unidad vacía en raíz y línea Evidencia:
+      {
+        unidad: 'Tolva 14118',
+        sistemas: ['ESTRUCTURA'],
+        palabrasClave: ['bisagra'],
+        fechaRealizacion: '2026-12-05',
+        comentariosEjecutor: 'Soldadura de bisagra en compuerta trasera'
+      },
+      // Control negativo: misma unidad y descripción pero distinta fecha -> SÍ entra a OT directa
+      {
+        unidad: '13817',
+        sistemas: ['FRENOS'],
+        palabrasClave: ['balatas'],
+        fechaRealizacion: '2026-12-06',
+        comentariosEjecutor: 'Ajuste de balatas y revisión de cámaras'
+      },
+      // Control negativo: misma unidad y fecha pero descripción distinta -> SÍ entra a OT directa
+      {
+        unidad: '13817',
+        sistemas: ['ELÉCTRICO'],
+        palabrasClave: ['faro'],
+        fechaRealizacion: '2026-12-05',
+        comentariosEjecutor: 'Cambio de faro delantero izquierdo'
+      }
+    ]
+  });
+
+  assert.equal(plan.omitidas.length, 2);
+  assert.equal(plan.omitidas[0].tipo, 'omitida_duplicada');
+  assert.equal(plan.omitidas[0].motivo, 'Ya registrada en OT-642 (TERMINADA)');
+  assert.equal(plan.omitidas[1].tipo, 'omitida_duplicada');
+  assert.equal(plan.omitidas[1].motivo, 'Ya registrada en OT-643 (CERRADA)');
+
+  assert.equal(plan.crearOTDirecta.length, 2);
+  assert.deepEqual(plan.crearOTDirecta.map((item) => item.indice), [2, 3]);
+  assert.equal(plan.totales.omitidas, 2);
+  assert.equal(plan.totales.crearOTDirecta, 2);
+});
+
+test('advierte y desmarca por defecto cuando la OT abierta es posterior a la fecha del JSON', () => {
+  const ordenesAbiertas = [
+    {
+      id: 'ot-posterior',
+      folio_ot: 650,
+      unidad: '14132',
+      estatus: 'NUEVA',
+      sistema: 'FRENOS',
+      descripcion_falla: 'Tracto 14132 | FRENOS: Fuga de aire en válvula',
+      fecha_apertura: '2026-12-08T16:00:00Z'
+    },
+    {
+      id: 'ot-created-posterior',
+      folio_ot: 651,
+      unidad: '14133',
+      estatus: 'EN PROCESO',
+      sistema: 'FRENOS',
+      descripcion_falla: 'Tracto 14133 | FRENOS: Cambio de balatas delanteras',
+      created_at: '2026-12-09T15:00:00Z'
+    },
+    {
+      id: 'ot-anterior',
+      folio_ot: 640,
+      unidad: '14134',
+      estatus: 'NUEVA',
+      sistema: 'FRENOS',
+      descripcion_falla: 'Tracto 14134 | FRENOS: Cambio de manguera de aire',
+      fecha_apertura: '2026-12-04T16:00:00Z'
+    },
+    {
+      id: 'ot-mismo-dia-mx',
+      folio_ot: 641,
+      unidad: '14135',
+      estatus: 'NUEVA',
+      sistema: 'FRENOS',
+      descripcion_falla: 'Tracto 14135 | FRENOS: Ajuste de matraca trasera',
+      // 2026-12-06T02:30:00Z = 2026-12-05 20:30 America/Mexico_City (mismo día local)
+      fecha_apertura: '2026-12-06T02:30:00Z'
+    },
+    {
+      id: 'ot-multi-y-posterior',
+      folio_ot: 652,
+      unidad: '14136',
+      estatus: 'NUEVA',
+      sistema: 'FRENOS',
+      descripcion_falla: 'Tracto 14136 | FRENOS: Fuga en cámara trasera',
+      fecha_apertura: '2026-12-08T18:00:00Z',
+      payload: {
+        fallas: [
+          { sistema: 'FRENOS', itemReportado: 'Fuga en cámara trasera' },
+          { sistema: 'MOTOR', itemReportado: 'Fuga de aceite' }
+        ]
+      }
+    }
+  ];
+
+  const plan = planearImportacionCierresOT({
+    ordenesAbiertas,
+    ahora: '2026-12-10T18:00:00Z',
+    registros: [
+      { unidad: '14132', palabrasClave: ['fuga de aire', 'valvula'], sistemas: ['FRENOS'], fechaRealizacion: '2026-12-05' },
+      { unidad: '14133', palabrasClave: ['balatas'], sistemas: ['FRENOS'], fechaRealizacion: '2026-12-05' },
+      { unidad: '14134', palabrasClave: ['manguera'], sistemas: ['FRENOS'], fechaRealizacion: '2026-12-05' },
+      { unidad: '14135', palabrasClave: ['matraca'], sistemas: ['FRENOS'], fechaRealizacion: '2026-12-05' },
+      { unidad: '14136', palabrasClave: ['camara'], sistemas: ['FRENOS'], fechaRealizacion: '2026-12-05' }
+    ]
+  });
+
+  assert.equal(plan.cerrarOT.length, 5);
+  const [posterior, createdPosterior, anterior, mismoDiaMx, multiYPosterior] = plan.cerrarOT;
+
+  assert.equal(posterior.otPosteriorAFechaJson, true);
+  assert.equal(posterior.fechaAperturaOT, '2026-12-08');
+  assert.equal(posterior.seleccionadaPorDefecto, false);
+  assert.equal(posterior.advertencia, ADVERTENCIA_OT_POSTERIOR);
+
+  assert.equal(createdPosterior.otPosteriorAFechaJson, true);
+  assert.equal(createdPosterior.fechaAperturaOT, '2026-12-09');
+  assert.equal(createdPosterior.seleccionadaPorDefecto, false);
+  assert.equal(createdPosterior.advertencia, ADVERTENCIA_OT_POSTERIOR);
+
+  assert.equal(anterior.otPosteriorAFechaJson, false);
+  assert.equal(anterior.seleccionadaPorDefecto, true);
+  assert.equal(anterior.advertencia, '');
+
+  assert.equal(mismoDiaMx.otPosteriorAFechaJson, false);
+  assert.equal(mismoDiaMx.fechaAperturaOT, '2026-12-05');
+  assert.equal(mismoDiaMx.seleccionadaPorDefecto, true);
+  assert.equal(mismoDiaMx.advertencia, '');
+
+  assert.equal(multiYPosterior.multiFalla, true);
+  assert.equal(multiYPosterior.otPosteriorAFechaJson, true);
+  assert.equal(multiYPosterior.seleccionadaPorDefecto, false);
+  assert.deepEqual(multiYPosterior.advertencias, [ADVERTENCIA_MULTI_FALLA, ADVERTENCIA_OT_POSTERIOR]);
+
+  const adminHtml = readFileSync(new URL('../apptolva_bitacora/admin.html', import.meta.url), 'utf8');
+  assert.match(adminHtml, /ordenesCerradas:\s*ordenes/);
+  assert.match(adminHtml, /obtenerOrdenesParaImportacion/);
+  assert.match(adminHtml, /item\.advertencias/);
+});
+
+test('filtrarOrdenesActivas excluye CERRADA/TERMINADA, deduplica por id y conserva todos los estatus activos', () => {
+  const ordenes = [
+    { id: 'ot-1', folio_ot: 601, estatus: 'NUEVA' },
+    { id: 'ot-1', folio_ot: 601, estatus: 'EN PROCESO' },
+    { id: 'ot-2', folio_ot: 602, estatus: 'asignada' },
+    { id: 'ot-3', folio_ot: 603, estatus: 'PENDIENTE REFACCIÓN' },
+    { id: 'ot-4', folio_ot: 604, estatus: ' cerrada ' },
+    { id: 'ot-5', folio_ot: 605, estatus: 'TERMINADA' },
+    { folio_ot: 606 }
+  ];
+
+  const activas = filtrarOrdenesActivas(ordenes);
+  assert.equal(activas.length, 4);
+  assert.deepEqual(
+    activas.map((o) => [o.id || null, o.estatus || null]),
+    [
+      ['ot-1', 'EN PROCESO'],
+      ['ot-2', 'asignada'],
+      ['ot-3', 'PENDIENTE REFACCIÓN'],
+      [null, null]
+    ]
+  );
+});
+
+test('compactarOrdenActiva y construirExportacionOTsActivas omiten campos pesados y conservan datos de auditoría', () => {
+  const descripcionLarga = 'Falla detallada de frenos y suspensión '.repeat(22).trim();
+  const comentariosLargos = 'Seguimiento largo de taller '.repeat(30).trim();
+  const ordenOriginal = {
+    id: 'ot-701',
+    folio_ot: 701,
+    estatus: 'EN PROCESO',
+    unidad: '14132',
+    economico_componente: '14132',
+    componente: 'TRACTO',
+    sistema: 'FRENOS',
+    sistemas: ['FRENOS', 'SUSPENSION'],
+    falla: 'Fuga de aire',
+    descripcion: descripcionLarga,
+    descripcion_falla: 'Tracto 14132 | FRENOS: Fuga de aire en válvula',
+    fecha_apertura: '2026-12-10T16:00:00Z',
+    created_at: { seconds: 1765382400, nanoseconds: 0 },
+    updated_at: '2026-12-12T12:00:00Z',
+    cobertura_falla_keys: ['clave-1', 'clave-2'],
+    reporte_ids: ['rep-10', 'rep-11'],
+    comentarios: comentariosLargos,
+    fotoBase64: 'data:image/png;base64,' + 'A'.repeat(1200),
+    firmaOp: 'data:image/png;base64,' + 'B'.repeat(900),
+    nota_larga_no_protegida: 'X'.repeat(700),
+    payload: {
+      unitId: '14132',
+      firmaSup: 'data:image/png;base64,' + 'C'.repeat(900),
+      checklist: { item1: 'MAL', item2: 'BIEN' },
+      checklistData: { grande: true },
+      ticketsFallas: [{ folio: 'T1' }],
+      logs: ['evento 1', 'evento 2'],
+      fallas: [
+        {
+          componente: 'TRACTO',
+          economico_componente: '14132',
+          sistema: 'FRENOS',
+          descripcion: 'Fuga de aire en válvula',
+          fotoBase64: 'data:image/jpeg;base64,' + 'D'.repeat(800)
+        }
+      ]
+    }
+  };
+
+  const compactada = compactarOrdenActiva(ordenOriginal);
+  // No muta el objeto original
+  assert.ok('fotoBase64' in ordenOriginal);
+  assert.ok('checklist' in ordenOriginal.payload);
+
+  // Omite base64, firmas, bloques pesados del payload y cadenas > 600 chars no protegidas
+  assert.equal('fotoBase64' in compactada, false);
+  assert.equal('firmaOp' in compactada, false);
+  assert.equal('nota_larga_no_protegida' in compactada, false);
+  assert.equal('firmaSup' in compactada.payload, false);
+  assert.equal('checklist' in compactada.payload, false);
+  assert.equal('checklistData' in compactada.payload, false);
+  assert.equal('ticketsFallas' in compactada.payload, false);
+  assert.equal('logs' in compactada.payload, false);
+  assert.equal('fotoBase64' in compactada.payload.fallas[0], false);
+
+  // Conserva campos requeridos intactos
+  assert.equal(compactada.id, 'ot-701');
+  assert.equal(compactada.folio_ot, 701);
+  assert.equal(compactada.estatus, 'EN PROCESO');
+  assert.equal(compactada.unidad, '14132');
+  assert.equal(compactada.economico_componente, '14132');
+  assert.equal(compactada.componente, 'TRACTO');
+  assert.equal(compactada.sistema, 'FRENOS');
+  assert.deepEqual(compactada.sistemas, ['FRENOS', 'SUSPENSION']);
+  assert.equal(compactada.falla, 'Fuga de aire');
+  assert.equal(compactada.descripcion, descripcionLarga);
+  assert.equal(compactada.comentarios, comentariosLargos);
+  assert.deepEqual(compactada.cobertura_falla_keys, ['clave-1', 'clave-2']);
+  assert.deepEqual(compactada.reporte_ids, ['rep-10', 'rep-11']);
+  assert.equal(typeof compactada.created_at, 'string');
+  assert.equal(compactada.payload.unitId, '14132');
+  assert.equal(compactada.payload.fallas[0].descripcion, 'Fuga de aire en válvula');
+
+  // 2026-12-14T02:30:00Z = 2026-12-13 20:30 America/Mexico_City
+  const exportacion = construirExportacionOTsActivas(
+    [
+      ordenOriginal,
+      { id: 'ot-702', folio_ot: 702, estatus: 'NUEVA', fecha_apertura: '2026-12-13T15:00:00Z' },
+      { id: 'ot-703', folio_ot: 703, estatus: 'CERRADA', fecha_apertura: '2026-12-13T16:00:00Z' }
+    ],
+    { ahora: '2026-12-14T02:30:00Z' }
+  );
+
+  assert.equal(exportacion.fecha_corte, '2026-12-13');
+  assert.equal(exportacion.total_activas, 2);
+  assert.deepEqual(exportacion.conteo_por_estatus, { NUEVA: 1, 'EN PROCESO': 1 });
+  assert.deepEqual(exportacion.ordenes_activas.map((o) => o.id), ['ot-702', 'ot-701']);
+
+  const adminHtml = readFileSync(new URL('../apptolva_bitacora/admin.html', import.meta.url), 'utf8');
+  assert.match(adminHtml, /async function obtenerOrdenesActivasParaExportacion\(/);
+  assert.match(adminHtml, /dashState\.ordenes\.length < LIMITE_ORDENES_TRABAJO/);
+  assert.match(adminHtml, /fsWhere\('estatus',\s*'not-in',\s*\['CERRADA',\s*'TERMINADA'\]\)/);
+  assert.match(adminHtml, /ot_activas_\$\{exportacion\.fecha_corte\}\.json/);
 });

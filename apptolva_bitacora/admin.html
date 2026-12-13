@@ -785,6 +785,9 @@
               <button id="btnImportarCierresOT" type="button" class="hidden rounded-md border border-[#7c2d12] bg-white px-3 py-1.5 text-xs font-black text-[#7c2d12] shadow-sm hover:bg-orange-100">
                 <i class="fas fa-file-import mr-1"></i>Importar Cierres OT (JSON)
               </button>
+              <button id="btnExportarOTsActivas" type="button" disabled class="hidden rounded-md border border-slate-500 bg-white px-3 py-1.5 text-xs font-black text-slate-700 shadow-sm hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50">
+                <i class="fas fa-file-export mr-1"></i>Exportar OTs Activas (JSON)
+              </button>
               <button id="btnOTRapida" type="button" class="hidden rounded-md border border-[#294936] bg-white px-3 py-1.5 text-xs font-black text-[#294936] shadow-sm hover:bg-green-50">
                 <i class="fas fa-bolt mr-1"></i>OT Rápida (Sin Checklist)
               </button>
@@ -2443,9 +2446,11 @@
       document.querySelectorAll('.btn-accion-admin').forEach((element) => {
         element.classList.toggle('hidden', !esAdmin);
       });
-      ['exportCsv', 'exportPdf', 'btnImportarCierresOT', 'btnOTRapida', 'btnCerrarSeleccionadasOT', 'th-ot-select', 'btn-normalizar-ia', 'herramientas-menu-wrap'].forEach((id) => {
+      ['exportCsv', 'exportPdf', 'btnImportarCierresOT', 'btnExportarOTsActivas', 'btnOTRapida', 'btnCerrarSeleccionadasOT', 'th-ot-select', 'btn-normalizar-ia', 'herramientas-menu-wrap'].forEach((id) => {
         $(id)?.classList?.toggle('hidden', !esSuperAdmin);
       });
+      const btnExportarOTs = $('btnExportarOTsActivas');
+      if (btnExportarOTs) btnExportarOTs.disabled = !esSuperAdmin;
       if (!esSuperAdmin) {
         $('estado-normalizacion-ia')?.classList?.add('hidden');
         if (typeof cerrarMenuHerramientas === 'function') {
@@ -5706,7 +5711,7 @@
         <span class="rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-sky-800">Genera y cierra OT nueva: ${plan.totales.crearYCerrarOT}</span>
         <span class="rounded-full border border-violet-200 bg-violet-50 px-3 py-1 text-violet-800">OT directa: ${plan.totales.crearOTDirecta || 0}</span>
         <span class="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-rose-800">Sin coincidencia: ${plan.totales.sinCoincidencia}</span>
-        <span class="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-slate-700">Omitidas (limpieza): ${plan.totales.omitidas || 0}</span>
+        <span class="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-slate-700">Omitidas: ${plan.totales.omitidas || 0}</span>
       `;
 
       const bloques = [];
@@ -5715,6 +5720,9 @@
         const filasA = plan.cerrarOT.map((item) => {
           const folio = window.etiquetasOT.folioOrden(item.orden);
           const reg = item.registro;
+          const advertencias = Array.isArray(item.advertencias) && item.advertencias.length
+            ? item.advertencias
+            : (item.advertencia ? [item.advertencia] : []);
           return `
             <label class="flex items-start gap-3 rounded-md border border-emerald-200 bg-emerald-50/40 p-3 cursor-pointer">
               <input type="checkbox" class="chk-importar-ot mt-1 h-4 w-4 shrink-0 accent-[#294936]" data-plan-id="${escapeHtml(item.id)}" ${item.seleccionadaPorDefecto ? 'checked' : ''}>
@@ -5725,8 +5733,8 @@
                   <span class="rounded bg-white px-1.5 py-0.5 font-bold text-slate-600 border border-slate-200">${escapeHtml(item.orden.estatus || 'NUEVA')} → Cierre</span>
                   <span class="text-slate-500">Fecha: <strong>${escapeHtml(reg.fechaRealizacion)}</strong></span>
                 </div>
-                <p class="mt-1 text-slate-700"><strong>OT abierta:</strong> ${escapeHtml(item.orden.sistema || 'General')} · ${escapeHtml(item.orden.descripcion_falla || '')}</p>
-                ${item.advertencia ? `<p class="mt-1 rounded border border-amber-300 bg-amber-100 px-2 py-1 font-bold text-amber-900 dark:border-amber-700 dark:bg-amber-950/70 dark:text-amber-300">${escapeHtml(item.advertencia)}</p>` : ''}
+                <p class="mt-1 text-slate-700"><strong>OT abierta${item.fechaAperturaOT ? ` (${escapeHtml(item.fechaAperturaOT)})` : ''}:</strong> ${escapeHtml(item.orden.sistema || 'General')} · ${escapeHtml(item.orden.descripcion_falla || '')}</p>
+                ${advertencias.map((texto) => `<p class="mt-1 rounded border border-amber-300 bg-amber-100 px-2 py-1 font-bold text-amber-900 dark:border-amber-700 dark:bg-amber-950/70 dark:text-amber-300">${escapeHtml(texto)}</p>`).join('')}
                 <p class="mt-0.5 text-slate-600"><strong>Ejecutor:</strong> ${escapeHtml(reg.mecanico || item.orden.electromecanico || 'Sin especificar')}${reg.supervisor ? ` · <strong>Sup.:</strong> ${escapeHtml(reg.supervisor)}` : ''}</p>
                 ${reg.comentariosEjecutor ? `<p class="mt-0.5 italic text-slate-600">“${escapeHtml(reg.comentariosEjecutor)}”</p>` : ''}
                 ${reg.evidencia ? `<p class="mt-0.5 text-slate-500"><strong>Evidencia:</strong> ${escapeHtml(reg.evidencia)}</p>` : ''}
@@ -5826,6 +5834,7 @@
                 <span class="rounded bg-slate-600 px-2 py-0.5 font-black text-white">Omitida</span>
                 <strong class="text-sm text-slate-800">Unidad ${escapeHtml(reg.unidad || reg.unidadOriginal || 'S/N')}</strong>
                 <span class="text-slate-500">Fila #${item.indice + 1}</span>
+                ${reg.fechaRealizacion ? `<span class="text-slate-500">· Fecha: ${escapeHtml(reg.fechaRealizacion)}</span>` : ''}
               </div>
               <p class="mt-1 font-bold text-slate-700">${escapeHtml(item.motivo)}</p>
               ${reg.comentariosEjecutor ? `<p class="mt-0.5 italic text-slate-500">“${escapeHtml(reg.comentariosEjecutor)}”</p>` : ''}
@@ -5856,6 +5865,91 @@
       $('inputImportarCierresOT')?.click();
     });
 
+    async function obtenerOrdenesActivasParaExportacion() {
+      if (Array.isArray(dashState.ordenes) && dashState.ordenes.length < LIMITE_ORDENES_TRABAJO) {
+        return dashState.ordenes;
+      }
+
+      const porId = new Map(
+        (Array.isArray(dashState.ordenes) ? dashState.ordenes : []).map((orden) => [String(orden.id), orden])
+      );
+      try {
+        const snapshot = await getDocsFromServer(fsQuery(
+          collection(db, 'ordenes_trabajo'),
+          fsWhere('estatus', 'not-in', ['CERRADA', 'TERMINADA'])
+        ));
+        snapshot.forEach((documento) => {
+          porId.set(documento.id, { id: documento.id, ...documento.data() });
+        });
+        return [...porId.values()];
+      } catch (error) {
+        if (Array.isArray(dashState.ordenes)) {
+          console.warn('No se pudieron consultar OTs activas adicionales; se exportan las cargadas en memoria:', error);
+          return [...porId.values()];
+        }
+        throw error;
+      }
+    }
+
+    $('btnExportarOTsActivas')?.addEventListener('click', async () => {
+      if (!esCorreoSuperAdmin() || state.role !== 'admin') {
+        showToast('Esta acción está restringida al administrador autorizado.');
+        return;
+      }
+      const btn = $('btnExportarOTsActivas');
+      if (btn) btn.disabled = true;
+      try {
+        const ordenesBase = await obtenerOrdenesActivasParaExportacion();
+        const exportacion = importarCierresOT.construirExportacionOTsActivas(ordenesBase);
+        const jsonTexto = JSON.stringify(exportacion);
+        const blob = new Blob([jsonTexto], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `ot_activas_${exportacion.fecha_corte}.json`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        const pesoMb = (blob.size / (1024 * 1024)).toFixed(2);
+        showToast(`${exportacion.total_activas} OTs activas exportadas (${pesoMb} MB)`);
+      } catch (error) {
+        console.error('Error al exportar OTs activas:', error);
+        showToast(error.message || 'No se pudieron exportar las OTs activas.');
+      } finally {
+        if (btn) btn.disabled = !esCorreoSuperAdmin();
+      }
+    });
+
+    async function obtenerOrdenesParaImportacion(registros) {
+      const ordenes = await obtenerOrdenes(true);
+      if (ordenes.length < LIMITE_ORDENES_TRABAJO) return ordenes;
+
+      const fechas = [...new Set(
+        (registros || [])
+          .map((crudo, indice) => importarCierresOT.normalizarRegistroCierre(crudo, indice).fechaRealizacion)
+          .filter(Boolean)
+      )];
+      if (!fechas.length) return ordenes;
+
+      const porId = new Map(ordenes.map((orden) => [String(orden.id), orden]));
+      try {
+        for (let inicio = 0; inicio < fechas.length; inicio += 30) {
+          const lote = fechas.slice(inicio, inicio + 30);
+          const snapshot = await getDocsFromServer(fsQuery(
+            collection(db, 'ordenes_trabajo'),
+            fsWhere('fecha_realizacion', 'in', lote)
+          ));
+          snapshot.forEach((documento) => {
+            porId.set(documento.id, { id: documento.id, ...documento.data() });
+          });
+        }
+      } catch (error) {
+        console.warn('No se pudieron consultar OTs cerradas adicionales por fecha_realizacion:', error);
+      }
+      return [...porId.values()];
+    }
+
     $('inputImportarCierresOT')?.addEventListener('change', async (event) => {
       const archivo = event.target.files?.[0];
       if (!archivo) return;
@@ -5868,7 +5962,7 @@
         showToast('Analizando archivo JSON contra OTs abiertas y fallas SIN OT...');
         const texto = await archivo.text();
         const registros = importarCierresOT.extraerRegistrosJsonCierres(texto);
-        const ordenes = await obtenerOrdenes(true);
+        const ordenes = await obtenerOrdenesParaImportacion(registros);
         const gruposPendientes = await obtenerGruposPendientesParaImportacion();
         contextoImportacionOT = { registros, ordenes, gruposPendientes, nombre: archivo.name };
         const crearDirecta = $('importarOTCrearDirecta');
@@ -5888,6 +5982,7 @@
       const plan = importarCierresOT.planearImportacionCierresOT({
         registros,
         ordenesAbiertas: ordenes,
+        ordenesCerradas: ordenes,
         gruposPendientes,
         permitirCrearDirecta: Boolean($('importarOTCrearDirecta')?.checked),
         supervisorGlobal: $('importarOTSupervisor')?.value || '',

@@ -154,7 +154,7 @@ export function normalizarRegistroCierre(crudo, indice = 0, opciones = {}) {
   const supervisor = supervisorOficial(supervisorGlobal) || String(obj.supervisor ?? obj.supervisor_mantenimiento ?? '').trim();
   const fechaCruda = obj.fechaRealizacion ?? obj.fecha_realizacion ?? '';
   const fechaRealizacion = normalizarFechaRealizacionMX(fechaCruda, ahora, timeZone);
-  const comentariosEjecutor = String(obj.comentariosEjecutor ?? obj.comentarios_ejecutor ?? '').trim();
+  const comentariosEjecutor = String(obj.comentariosEjecutor ?? obj.comentarios_ejecutor ?? obj.descripcion ?? '').trim();
   const evidencia = String(obj.evidencia ?? obj.evidencia_cierre ?? '').trim();
   const crearDirectaSiNoCoincide = obj.crearDirectaSiNoCoincide === true;
 
@@ -270,7 +270,14 @@ function unidadesDeOrden(orden) {
       .forEach((u) => set.add(u));
   };
   agregar(orden?.unidad);
+  agregar(orden?.unidad_busqueda);
+  agregar(orden?.tolva1);
+  agregar(orden?.tolva2);
+  agregar(orden?.dolly);
   agregar(orden?.unidad_componente);
+  if (Array.isArray(orden?.fallas_detalle)) {
+    orden.fallas_detalle.forEach((falla) => agregar(falla?.economico_componente));
+  }
   if (Array.isArray(orden?.payload?.fallas)) {
     orden.payload.fallas.forEach((falla) => agregar(falla?.economico_componente));
   }
@@ -344,11 +351,127 @@ function evaluarCandidato(registro, textoCandidato, sistemasCandidato) {
   return { coincide: false, puntaje: 0, keywordsCoincidentes: [], sistemasCoincidentes: [] };
 }
 
-const ADVERTENCIA_MULTI_FALLA = '⚠️ OT multi-falla: revisar antes de cerrar';
+export const ADVERTENCIA_MULTI_FALLA = '⚠️ OT multi-falla: revisar antes de cerrar';
+export const ADVERTENCIA_OT_POSTERIOR = '⚠️ OT abierta posterior a la fecha del JSON — revisar antes de cerrar';
+
+function fechaLocalDeValor(valor, timeZone = ZONA_HORARIA_MX) {
+  if (valor === null || valor === undefined || valor === '') return '';
+  if (typeof valor === 'string') {
+    const limpio = valor.trim();
+    if (!limpio) return '';
+    return normalizarFechaRealizacionMX(limpio, Date.now(), timeZone);
+  }
+  if (typeof valor === 'object' && typeof valor.seconds === 'number' && typeof valor.toDate !== 'function') {
+    return partesFechaLocal(new Date(valor.seconds * 1000), timeZone)?.clave || '';
+  }
+  return partesFechaLocal(valor, timeZone)?.clave || '';
+}
+
+function folioOrdenTexto(orden) {
+  const folio = String(orden?.folio_ot ?? '').trim();
+  if (!folio) return orden?.id ? `OT ${orden.id}` : 'S/F';
+  if (orden?.tipo_reporte === 'emergencia' || /^EMG-/i.test(folio) || /^OT-/i.test(folio)) return folio;
+  return `OT-${folio}`;
+}
+
+function quitarLineaEvidencia(texto) {
+  return String(texto ?? '')
+    .split(/\r?\n/)
+    .map((linea) => linea.trim())
+    .filter((linea) => linea && !/^evidencia\s*:/i.test(normalizarTextoSimple(linea)))
+    .join(' ');
+}
+
+function descripcionSinEncabezado(texto) {
+  const limpio = String(texto ?? '').trim();
+  const matchPipe = /^[^|]+\|\s*[^:]+:\s*(.+)$/.exec(limpio);
+  if (matchPipe) return matchPipe[1].trim();
+  const matchSistema = /^[A-ZÁÉÍÓÚÑ0-9\s/()-]{2,40}:\s*(.+)$/i.exec(limpio);
+  if (matchSistema) return matchSistema[1].trim();
+  return limpio;
+}
+
+function textosDescripcionOrden(orden) {
+  const textos = new Set();
+  const agregar = (valor) => {
+    const norm = normalizarTextoSimple(valor);
+    if (norm) textos.add(norm);
+  };
+
+  const comentario = String(orden?.comentarios_ejecutor ?? '').trim();
+  if (comentario) {
+    agregar(comentario);
+    agregar(quitarLineaEvidencia(comentario));
+    comentario
+      .split(/\r?\n/)
+      .map((linea) => linea.trim())
+      .filter((linea) => linea && !/^evidencia\s*:/i.test(normalizarTextoSimple(linea)))
+      .forEach(agregar);
+  }
+
+  const descFalla = String(orden?.descripcion_falla ?? '').trim();
+  if (descFalla) {
+    agregar(descFalla);
+    agregar(descripcionSinEncabezado(descFalla));
+    descFalla
+      .split(/\s*;\s*|\r?\n/)
+      .map((seg) => seg.trim())
+      .filter(Boolean)
+      .forEach((seg) => {
+        agregar(seg);
+        agregar(descripcionSinEncabezado(seg));
+      });
+  }
+
+  if (Array.isArray(orden?.fallas_detalle)) {
+    orden.fallas_detalle.forEach((falla) => {
+      if (falla && typeof falla === 'object') agregar(falla.descripcion);
+    });
+  }
+
+  if (Array.isArray(orden?.payload?.fallas)) {
+    orden.payload.fallas.forEach((falla) => {
+      if (!falla || typeof falla !== 'object') return;
+      agregar(falla.descripcion);
+      agregar(falla.itemReportado);
+      agregar(falla.itemOficial);
+    });
+  }
+
+  return textos;
+}
+
+function fechasDeOrdenCerrada(orden, timeZone = ZONA_HORARIA_MX) {
+  const fechaRealizacion = fechaLocalDeValor(orden?.fecha_realizacion, timeZone);
+  if (fechaRealizacion) return [fechaRealizacion];
+  const respaldo = fechaLocalDeValor(orden?.cerrada_at, timeZone)
+    || fechaLocalDeValor(orden?.fecha_apertura, timeZone)
+    || fechaLocalDeValor(orden?.created_at, timeZone);
+  return respaldo ? [respaldo] : [];
+}
+
+function buscarOTCerradaEquivalente(registro, ordenesCerradas, timeZone = ZONA_HORARIA_MX) {
+  if (!registro?.unidad || !registro?.fechaRealizacion) return null;
+  const textosRegistro = new Set(
+    [
+      normalizarTextoSimple(registro.comentariosEjecutor),
+      normalizarTextoSimple(quitarLineaEvidencia(registro.comentariosEjecutor))
+    ].filter(Boolean)
+  );
+  if (!textosRegistro.size) return null;
+
+  return ordenesCerradas.find((orden) => {
+    if (!unidadesDeOrden(orden).has(registro.unidad)) return false;
+    if (!fechasDeOrdenCerrada(orden, timeZone).includes(registro.fechaRealizacion)) return false;
+    const textosOrden = textosDescripcionOrden(orden);
+    return [...textosRegistro].some((texto) => textosOrden.has(texto));
+  }) || null;
+}
 
 export function planearImportacionCierresOT({
   registros = [],
   ordenesAbiertas = [],
+  ordenesCerradas = [],
   gruposPendientes = [],
   permitirCrearDirecta = false,
   supervisorGlobal = '',
@@ -357,6 +480,17 @@ export function planearImportacionCierresOT({
   timeZone = ZONA_HORARIA_MX
 } = {}) {
   const abiertas = (ordenesAbiertas || []).filter(esOrdenAbierta);
+  const cerradasPorId = new Map();
+  const cerradasSinId = [];
+  [...(ordenesAbiertas || []), ...(ordenesCerradas || [])].forEach((orden) => {
+    if (!orden || esOrdenAbierta(orden)) return;
+    if (orden.id) {
+      cerradasPorId.set(String(orden.id), orden);
+    } else {
+      cerradasSinId.push(orden);
+    }
+  });
+  const cerradas = [...cerradasPorId.values(), ...cerradasSinId];
   const grupos = Array.isArray(gruposPendientes) ? gruposPendientes : [];
 
   const cerrarOT = [];
@@ -428,6 +562,13 @@ export function planearImportacionCierresOT({
         const sistemasAjenos = registro.sistemas.length ? sistemasAjenosDeOrden(orden, registro.sistemas) : [];
         const fallasDistintas = contarFallasDistintas(orden);
         const multiFalla = fallasDistintas > 3 || sistemasAjenos.length > 0;
+        const fechaAperturaOT = fechaLocalDeValor(orden?.fecha_apertura, timeZone)
+          || fechaLocalDeValor(orden?.created_at, timeZone);
+        const otPosteriorAFechaJson = Boolean(
+          fechaAperturaOT
+          && registro.fechaRealizacion
+          && fechaAperturaOT > registro.fechaRealizacion
+        );
         return {
           orden,
           ...evalRes,
@@ -436,13 +577,17 @@ export function planearImportacionCierresOT({
           multiFalla,
           fallasDistintas,
           sistemasAjenos,
+          fechaAperturaOT,
+          otPosteriorAFechaJson,
           puntajeTotal: evalRes.puntaje + (esUnidadPrincipal ? 2 : 0) - (yaReclamada ? 5 : 0)
         };
       })
       .filter(Boolean)
       .sort((a, b) =>
         b.puntajeTotal - a.puntajeTotal
-        || (Date.parse(b.orden.fecha_apertura || '') || 0) - (Date.parse(a.orden.fecha_apertura || '') || 0)
+        || Number(a.otPosteriorAFechaJson) - Number(b.otPosteriorAFechaJson)
+        || (Date.parse(b.orden.fecha_apertura || b.orden.created_at || '') || 0)
+          - (Date.parse(a.orden.fecha_apertura || a.orden.created_at || '') || 0)
       );
 
     if (candidatasOT.length) {
@@ -451,6 +596,10 @@ export function planearImportacionCierresOT({
       const filaPrevia = otsReclamadas.get(otKey);
       const duplicadaEnLote = filaPrevia !== undefined;
       if (!duplicadaEnLote) otsReclamadas.set(otKey, indice + 1);
+
+      const advertencias = [];
+      if (elegida.multiFalla) advertencias.push(ADVERTENCIA_MULTI_FALLA);
+      if (elegida.otPosteriorAFechaJson) advertencias.push(ADVERTENCIA_OT_POSTERIOR);
 
       cerrarOT.push({
         id: `fila-${indice}`,
@@ -465,8 +614,11 @@ export function planearImportacionCierresOT({
         multiFalla: elegida.multiFalla,
         fallasDistintas: elegida.fallasDistintas,
         sistemasAjenos: elegida.sistemasAjenos,
-        advertencia: elegida.multiFalla ? ADVERTENCIA_MULTI_FALLA : '',
-        seleccionadaPorDefecto: !duplicadaEnLote && !elegida.multiFalla,
+        fechaAperturaOT: elegida.fechaAperturaOT,
+        otPosteriorAFechaJson: elegida.otPosteriorAFechaJson,
+        advertencias,
+        advertencia: advertencias.join(' · '),
+        seleccionadaPorDefecto: !duplicadaEnLote && !elegida.multiFalla && !elegida.otPosteriorAFechaJson,
         duplicadaEnLote,
         aviso: duplicadaEnLote
           ? `Esta OT ya coincide con la fila #${filaPrevia} del mismo archivo (desmarcada por defecto para evitar doble cierre).`
@@ -527,6 +679,21 @@ export function planearImportacionCierresOT({
     }
 
     // c) Sin coincidencia
+    const otDuplicada = buscarOTCerradaEquivalente(registro, cerradas, timeZone);
+    if (otDuplicada) {
+      const folio = folioOrdenTexto(otDuplicada);
+      const estatus = normalizarTextoSimple(otDuplicada.estatus || 'CERRADA').toUpperCase();
+      omitidas.push({
+        id: `fila-${indice}`,
+        indice,
+        tipo: 'omitida_duplicada',
+        registro,
+        orden: otDuplicada,
+        motivo: `Ya registrada en ${folio} (${estatus})`
+      });
+      return;
+    }
+
     const motivo = ordenesUnidad.length || grupos.some((g) => normalizarUnidadOT(g?.unidad) === registro.unidad)
       ? `Unidad ${registro.unidad} tiene registros, pero ninguna OT abierta ni falla SIN OT disponible coincide con "${registro.palabrasClave.join(', ') || registro.sistemas.join(', ')}".`
       : `La unidad ${registro.unidad} no tiene OTs abiertas ni fallas SIN OT pendientes en los reportes cargados.`;
@@ -657,5 +824,132 @@ export function construirOTDirecta({ registro = {}, folio, id, estatus = 'CERRAD
     fecha_apertura: iso,
     updated_at: iso,
     cerrada_at: iso
+  };
+}
+
+const MAX_LARGO_CADENA_EXPORTACION_OT = 600;
+const CLAVES_CONSERVAR_INTACTAS_OT = new Set([
+  'id', 'folio_ot', 'estatus', 'unidad', 'economico_componente', 'componente',
+  'sistema', 'sistemas', 'falla', 'descripcion', 'descripcion_falla',
+  'fecha_apertura', 'created_at', 'updated_at', 'cobertura_falla_keys',
+  'reporte_ids', 'comentarios', 'comentarios_operador', 'comentarios_ejecutor'
+]);
+const RE_CLAVE_PESADA_OT = /^(?:foto|fotos|imagen|imagenes|image|images|photo|firma|firmas|signature|signatures|avatar|logo|pdf|archivo|base64)|(?:Base64|_base64)$/i;
+const CLAVES_PAYLOAD_PESADAS_OT = new Set(['checklist', 'checklistData', 'ticketsFallas', 'logs']);
+const RE_DATA_URI_BASE64 = /^data:[^;]+;base64,/i;
+
+function esCadenaBase64Pesada(texto) {
+  if (RE_DATA_URI_BASE64.test(texto)) return true;
+  return texto.length > 200 && /^[A-Za-z0-9+/=\r\n]+$/.test(texto.trim());
+}
+
+function serializarTimestampExport(valor) {
+  if (valor instanceof Date) {
+    return Number.isNaN(valor.getTime()) ? undefined : valor.toISOString();
+  }
+  if (typeof valor === 'object' && valor !== null && typeof valor.toDate === 'function') {
+    const fecha = valor.toDate();
+    return fecha instanceof Date && !Number.isNaN(fecha.getTime()) ? fecha.toISOString() : undefined;
+  }
+  if (
+    typeof valor === 'object'
+    && valor !== null
+    && typeof valor.seconds === 'number'
+    && !Array.isArray(valor)
+    && Object.keys(valor).every((k) => k === 'seconds' || k === 'nanoseconds' || k === '_seconds' || k === '_nanoseconds')
+  ) {
+    const fecha = new Date(valor.seconds * 1000);
+    return Number.isNaN(fecha.getTime()) ? undefined : fecha.toISOString();
+  }
+  return null;
+}
+
+function compactarValorExportacionOT(valor, { clave = '', dentroDePayload = false, profundidad = 0, vistos = new WeakSet() } = {}) {
+  if (valor === undefined || typeof valor === 'function' || typeof valor === 'symbol') return undefined;
+  if (valor === null || typeof valor === 'boolean' || typeof valor === 'number') return valor;
+  if (typeof valor === 'string') {
+    if (esCadenaBase64Pesada(valor)) return undefined;
+    if (!CLAVES_CONSERVAR_INTACTAS_OT.has(clave) && valor.length > MAX_LARGO_CADENA_EXPORTACION_OT) {
+      return undefined;
+    }
+    return valor;
+  }
+
+  const ts = serializarTimestampExport(valor);
+  if (ts !== null) return ts;
+
+  if (profundidad > 8) return undefined;
+  if (vistos.has(valor)) return undefined;
+  vistos.add(valor);
+
+  if (Array.isArray(valor)) {
+    return valor
+      .map((item) => compactarValorExportacionOT(item, { clave, dentroDePayload, profundidad: profundidad + 1, vistos }))
+      .filter((item) => item !== undefined);
+  }
+
+  const salida = {};
+  for (const [k, v] of Object.entries(valor)) {
+    if (RE_CLAVE_PESADA_OT.test(k)) continue;
+    if (dentroDePayload && CLAVES_PAYLOAD_PESADAS_OT.has(k)) continue;
+    const compactado = compactarValorExportacionOT(v, {
+      clave: k,
+      dentroDePayload: dentroDePayload || k === 'payload',
+      profundidad: profundidad + 1,
+      vistos
+    });
+    if (compactado !== undefined) {
+      salida[k] = compactado;
+    }
+  }
+  if (dentroDePayload && Object.keys(salida).length === 0) return undefined;
+  return salida;
+}
+
+export function filtrarOrdenesActivas(ordenes = []) {
+  const porId = new Map();
+  const sinId = [];
+  (Array.isArray(ordenes) ? ordenes : []).forEach((orden) => {
+    if (!orden || typeof orden !== 'object') return;
+    if (orden.id !== undefined && orden.id !== null && String(orden.id).trim() !== '') {
+      porId.set(String(orden.id), orden);
+    } else {
+      sinId.push(orden);
+    }
+  });
+  return [...porId.values(), ...sinId].filter(esOrdenAbierta);
+}
+
+export function compactarOrdenActiva(orden = {}) {
+  return compactarValorExportacionOT(orden, { profundidad: 0 }) || {};
+}
+
+function timestampMsParaOrden(valor) {
+  const ts = serializarTimestampExport(valor);
+  if (typeof ts === 'string') return Date.parse(ts) || 0;
+  return Date.parse(valor || '') || 0;
+}
+
+export function construirExportacionOTsActivas(ordenes = [], opciones = {}) {
+  const { ahora = Date.now(), timeZone = ZONA_HORARIA_MX } = opciones;
+  const fechaCorte = fechaHoyLocalMX(ahora, timeZone);
+  const activas = filtrarOrdenesActivas(ordenes).sort((a, b) => {
+    const fechaB = timestampMsParaOrden(b.fecha_apertura) || timestampMsParaOrden(b.created_at);
+    const fechaA = timestampMsParaOrden(a.fecha_apertura) || timestampMsParaOrden(a.created_at);
+    return (fechaB - fechaA) || ((Number(b.folio_ot) || 0) - (Number(a.folio_ot) || 0));
+  });
+
+  const conteoPorEstatus = {};
+  activas.forEach((orden) => {
+    const estatus = normalizarTextoSimple(orden?.estatus || 'NUEVA').toUpperCase() || 'NUEVA';
+    conteoPorEstatus[estatus] = (conteoPorEstatus[estatus] || 0) + 1;
+  });
+
+  return {
+    fecha_corte: fechaCorte,
+    generado_at: new Date(ahora).toISOString(),
+    total_activas: activas.length,
+    conteo_por_estatus: conteoPorEstatus,
+    ordenes_activas: activas.map(compactarOrdenActiva)
   };
 }
