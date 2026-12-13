@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import * as catalogoEquipos from '../apptolva_bitacora/js/catalogoEquipos.js';
+import * as importarCierresOTModulo from '../apptolva_bitacora/js/importarCierresOT.js';
 import {
   ADVERTENCIA_MULTI_FALLA,
   ADVERTENCIA_OT_POSTERIOR,
@@ -1110,5 +1111,40 @@ test('categoría A normaliza fecha_apertura y created_at en DD/MM/YYYY y Firesto
   assert.match(adminHtml, /variantesFechaRealizacionConsulta/);
   assert.match(adminHtml, /consultarPorCampo\('unidad',\s*unidadesConsulta\)/);
   assert.match(adminHtml, /consultarPorCampo\('unidad_busqueda',\s*unidadesConsulta\)/);
-  assert.match(adminHtml, /fechaAperturaDeOrden\(item\.orden\)/);
+  assert.match(adminHtml, /fechaAperturaDeOrdenSeguro\(item\.orden\)/);
+  assert.match(adminHtml, /importarCierresOT\.fechaAperturaDeOrden\(orden\)/);
+});
+
+test('todos los métodos y propiedades de importarCierresOT usados en admin.html existen en importarCierresOT.js y sw.js usa v176 network-first', () => {
+  const adminHtml = readFileSync(new URL('../apptolva_bitacora/admin.html', import.meta.url), 'utf8');
+  const swJs = readFileSync(new URL('../apptolva_bitacora/sw.js', import.meta.url), 'utf8');
+
+  const propiedades = [...new Set(
+    [...adminHtml.matchAll(/(?<!\/)\bimportarCierresOT\.([A-Za-z_$][A-Za-z0-9_$]*)/g)].map((m) => m[1])
+  )];
+  const metodos = [...new Set(
+    [...adminHtml.matchAll(/\bimportarCierresOT\.([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/g)].map((m) => m[1])
+  )];
+
+  assert.ok(propiedades.length >= 10, 'Debe detectar accesos a importarCierresOT en admin.html');
+  assert.ok(metodos.includes('variantesFechaRealizacionConsulta'));
+  assert.ok(metodos.includes('fechaAperturaDeOrden'));
+  assert.ok(metodos.includes('construirExportacionOTsActivas'));
+
+  for (const prop of propiedades) {
+    assert.ok(prop in importarCierresOTModulo, `Falta export "${prop}" en importarCierresOT.js`);
+  }
+  for (const fn of metodos) {
+    assert.equal(typeof importarCierresOTModulo[fn], 'function', `importarCierresOT.${fn} debe ser función`);
+  }
+
+  assert.match(adminHtml, /import \* as importarCierresOT from "\.\/js\/importarCierresOT\.js\?v=176";/);
+  assert.match(adminHtml, /function variantesFechaRealizacionSeguro\(/);
+  assert.match(adminHtml, /function fechaAperturaDeOrdenSeguro\(/);
+  assert.match(adminHtml, /navigator\.serviceWorker\.register\('\.\/sw\.js'\)/);
+
+  assert.match(swJs, /const CACHE_VERSION = "v176";/);
+  assert.match(swJs, /ignoreSearch:\s*!url\.search/);
+  assert.match(swJs, /event\.request\.destination === "script"/);
+  assert.match(swJs, /networkFirstRequest\(event\.request\)/);
 });

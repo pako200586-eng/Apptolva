@@ -1052,3 +1052,35 @@ export function construirExportacionOTsActivas(ordenes = [], opciones = {}) {
     ordenes_activas: activas.map(compactarOrdenActiva)
   };
 }
+
+if (typeof window !== 'undefined') {
+  window.importarCierresOT = {
+    ESTATUS_OT_CERRADA,
+    SUPERVISORES_OT,
+    SUPERVISOR_POR_DEFECTO,
+    CORREO_ELIMINAR_OT,
+    TIPO_CREAR_OT_DIRECTA,
+    ETIQUETA_OT_DIRECTA,
+    ADVERTENCIA_MULTI_FALLA,
+    ADVERTENCIA_OT_POSTERIOR,
+    supervisorOficial,
+    tipoEquipoDeUnidad,
+    esLimpiezaDeTolva,
+    puedeEliminarOT,
+    normalizarUnidadOT,
+    fechaHoyLocalMX,
+    normalizarFechaRealizacionMX,
+    fechaLocalDeValor,
+    variantesFechaRealizacionConsulta,
+    fechaAperturaDeOrden,
+    esOrdenAbierta,
+    extraerRegistrosJsonCierres,
+    normalizarRegistroCierre,
+    planearImportacionCierresOT,
+    construirActualizacionCierreOT,
+    construirOTDirecta,
+    filtrarOrdenesActivas,
+    compactarOrdenActiva,
+    construirExportacionOTsActivas
+  };
+}

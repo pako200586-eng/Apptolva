@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v175"; // Incremento de versión para forzar actualización
+const CACHE_VERSION = "v176"; // Incremento de versión para forzar actualización
 const CACHE_NAME = `apptolva-cache-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `apptolva-runtime-${CACHE_VERSION}`;
 
@@ -91,7 +91,7 @@ async function cacheStaticRequest(request) {
     return fetch(request);
   }
 
-  const cached = await caches.match(request, { ignoreSearch: true });
+  const cached = await caches.match(request, { ignoreSearch: !url.search });
   if (cached) return cached;
 
   const response = await fetch(request);
@@ -118,7 +118,7 @@ async function networkFirstRequest(request) {
     return response;
   } catch (error) {
     // Si la red falla, busca en caché ignorando parámetros de búsqueda (?id=...)
-    const cached = await caches.match(request, { ignoreSearch: true });
+    const cached = await caches.match(request, { ignoreSearch: !url.search });
     if (cached) return cached;
     throw error;
   }
@@ -202,6 +202,22 @@ self.addEventListener("fetch", (event) => {
       networkFirstRequest(event.request).catch(() => offlineNavigationFallback(event.request))
     );
     return;
+  }
+
+  const VENDOR_SCRIPTS = new Set([
+    "tailwindcss.js",
+    "jspdf.min.js",
+    "qrcode.min.js",
+    "confetti.min.js",
+    "firebase-sdk.js"
+  ]);
+
+  if (isSameOrigin && event.request.destination === "script") {
+    const nombreArchivo = url.pathname.split("/").pop() || "";
+    if (!VENDOR_SCRIPTS.has(nombreArchivo)) {
+      event.respondWith(networkFirstRequest(event.request));
+      return;
+    }
   }
 
   if (["image", "script", "style", "font", "manifest"].includes(event.request.destination)) {

@@ -1315,12 +1315,18 @@
     import { claveAgrupacionEquipo, clavePosibleDuplicado, coberturaFallaReporte, crearFirmaFalla, crearFirmasFalla, detalleFallaReporte, estadoFallaReporte, firmasEquivalentesPosicion, idCoberturaFalla, indexarCoberturasFalla, indiceOrdenesFalla, separarSistemasFalla } from "./js/firmaFalla.js";
     import { calcularAlertasSeguridad } from "./js/alertasSeguridad.js";
     import * as pendientesFallas from "./js/pendientesFallas.js";
-    import * as importarCierresOT from "./js/importarCierresOT.js";
+    import * as importarCierresOT from "./js/importarCierresOT.js?v=176";
     import * as dividirFallasOT from "./js/dividirFallasOT.js";
     import * as dashboardPeriodo from "./js/dashboardPeriodo.js";
     import { CATALOGO_SEMILLA, ESTADOS_EQUIPO, equiposFaltantes, idEquipo, normalizarEconomico, puedeAdministrarCatalogo, validarCatalogo } from "./js/catalogoEquipos.js";
     import * as rankingOperadores from "./js/rankingOperadores.js";
     import { iniciarSincronizacionOperadores } from "./js/sincronizarOperadores.js";
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').then((reg) => reg?.update?.()).catch(() => {});
+      });
+    }
 
     const {
       PESOS_INICIALES,
@@ -5703,6 +5709,29 @@
       if (input) input.value = '';
     }
 
+    function variantesFechaRealizacionSeguro(fecha) {
+      if (typeof importarCierresOT.variantesFechaRealizacionConsulta === 'function') {
+        return importarCierresOT.variantesFechaRealizacionConsulta(fecha);
+      }
+      const texto = String(fecha ?? '').trim();
+      if (!texto) return [];
+      const matchIso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
+      if (matchIso) {
+        const [, anio, mes, dia] = matchIso;
+        return [...new Set([texto, `${dia}/${mes}/${anio}`, `${Number(dia)}/${Number(mes)}/${anio}`])];
+      }
+      return [texto];
+    }
+
+    function fechaAperturaDeOrdenSeguro(orden) {
+      if (typeof importarCierresOT.fechaAperturaDeOrden === 'function') {
+        return importarCierresOT.fechaAperturaDeOrden(orden);
+      }
+      return dashboardPeriodo.claveDiaLocalMX(
+        orden?.fecha_apertura || orden?.fechaApertura || orden?.created_at || orden?.createdAt || ''
+      );
+    }
+
     function renderVistaPreviaImportacionOT(plan, nombreArchivo) {
       planImportacionActual = plan;
       $('importarOTSubtitulo').textContent = `Archivo: ${nombreArchivo || 'cierres.json'} · ${plan.totales.total} registro(s) analizado(s). Ningún cambio se ha guardado en Firestore.`;
@@ -5720,7 +5749,7 @@
         const filasA = plan.cerrarOT.map((item) => {
           const folio = window.etiquetasOT.folioOrden(item.orden);
           const reg = item.registro;
-          const fechaApertura = item.fechaAperturaOT || importarCierresOT.fechaAperturaDeOrden(item.orden);
+          const fechaApertura = item.fechaAperturaOT || fechaAperturaDeOrdenSeguro(item.orden);
           const advertencias = Array.isArray(item.advertencias) && item.advertencias.length
             ? item.advertencias
             : (item.advertencia ? [item.advertencia] : []);
@@ -5897,6 +5926,10 @@
         showToast('Esta acción está restringida al administrador autorizado.');
         return;
       }
+      if (typeof importarCierresOT.construirExportacionOTsActivas !== 'function') {
+        showToast('Actualizando caché de la app: recarga la página (Ctrl+F5) para exportar.');
+        return;
+      }
       const btn = $('btnExportarOTsActivas');
       if (btn) btn.disabled = true;
       try {
@@ -5929,7 +5962,7 @@
       );
       const variantesFechas = [...new Set(
         normalizados.flatMap((reg) =>
-          importarCierresOT.variantesFechaRealizacionConsulta(reg.fechaRealizacion)
+          variantesFechaRealizacionSeguro(reg.fechaRealizacion)
         )
       )];
       const unidadesConsulta = [...new Set(
