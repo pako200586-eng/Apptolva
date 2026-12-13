@@ -70,32 +70,60 @@ export function fechaHoyLocalMX(ahora = Date.now(), timeZone = ZONA_HORARIA_MX) 
   return partesFechaLocal(ahora, timeZone)?.clave || '';
 }
 
-export function normalizarFechaRealizacionMX(valor, ahora = Date.now(), timeZone = ZONA_HORARIA_MX) {
-  const texto = String(valor ?? '').trim();
-  if (!texto) return fechaHoyLocalMX(ahora, timeZone);
+function esFechaCalendarioValida(anio, mes, dia) {
+  if (!Number.isInteger(anio) || !Number.isInteger(mes) || !Number.isInteger(dia)) return false;
+  if (anio < 1970 || anio > 9999 || mes < 1 || mes > 12 || dia < 1 || dia > 31) return false;
+  const check = new Date(Date.UTC(anio, mes - 1, dia));
+  return check.getUTCFullYear() === anio && check.getUTCMonth() + 1 === mes && check.getUTCDate() === dia;
+}
 
-  const matchIso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
-  if (matchIso) {
-    const anio = Number(matchIso[1]);
-    const mes = Number(matchIso[2]);
-    const dia = Number(matchIso[3]);
-    const check = new Date(Date.UTC(anio, mes - 1, dia));
-    if (check.getUTCFullYear() === anio && check.getUTCMonth() + 1 === mes && check.getUTCDate() === dia) {
-      return `${matchIso[1]}-${matchIso[2]}-${matchIso[3]}`;
+export function normalizarFechaRealizacionMX(valor, ahora = Date.now(), timeZone = ZONA_HORARIA_MX) {
+  if (valor === null || valor === undefined || valor === '') return fechaHoyLocalMX(ahora, timeZone);
+
+  if (valor instanceof Date || typeof valor === 'number') {
+    return partesFechaLocal(valor, timeZone)?.clave || '';
+  }
+
+  if (typeof valor === 'object') {
+    if (typeof valor.toDate === 'function') {
+      return partesFechaLocal(valor.toDate(), timeZone)?.clave || '';
+    }
+    const segs = typeof valor.seconds === 'number'
+      ? valor.seconds
+      : (typeof valor._seconds === 'number' ? valor._seconds : null);
+    if (segs !== null) {
+      return partesFechaLocal(new Date(segs * 1000), timeZone)?.clave || '';
     }
     return '';
   }
 
-  const matchDMY = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(texto);
+  const texto = String(valor ?? '').trim();
+  if (!texto) return fechaHoyLocalMX(ahora, timeZone);
+
+  const matchIsoPuro = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
+  if (matchIsoPuro) {
+    const anio = Number(matchIsoPuro[1]);
+    const mes = Number(matchIsoPuro[2]);
+    const dia = Number(matchIsoPuro[3]);
+    return esFechaCalendarioValida(anio, mes, dia) ? `${matchIsoPuro[1]}-${matchIsoPuro[2]}-${matchIsoPuro[3]}` : '';
+  }
+
+  const matchIsoHoraLocal = /^(\d{4})-(\d{2})-(\d{2})\s+\d{1,2}:\d{2}/.exec(texto);
+  if (matchIsoHoraLocal && !/[Zz]$|[+-]\d{2}:?\d{2}$/.test(texto)) {
+    const anio = Number(matchIsoHoraLocal[1]);
+    const mes = Number(matchIsoHoraLocal[2]);
+    const dia = Number(matchIsoHoraLocal[3]);
+    return esFechaCalendarioValida(anio, mes, dia) ? `${matchIsoHoraLocal[1]}-${matchIsoHoraLocal[2]}-${matchIsoHoraLocal[3]}` : '';
+  }
+
+  const matchDMY = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:$|[\s,T])/.exec(texto);
   if (matchDMY) {
     const dia = Number(matchDMY[1]);
     const mes = Number(matchDMY[2]);
     const anio = Number(matchDMY[3]);
-    const check = new Date(Date.UTC(anio, mes - 1, dia));
-    if (check.getUTCFullYear() === anio && check.getUTCMonth() + 1 === mes && check.getUTCDate() === dia) {
-      return `${String(anio).padStart(4, '0')}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
-    }
-    return '';
+    return esFechaCalendarioValida(anio, mes, dia)
+      ? `${String(anio).padStart(4, '0')}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`
+      : '';
   }
 
   return partesFechaLocal(texto, timeZone)?.clave || '';
@@ -354,17 +382,81 @@ function evaluarCandidato(registro, textoCandidato, sistemasCandidato) {
 export const ADVERTENCIA_MULTI_FALLA = '⚠️ OT multi-falla: revisar antes de cerrar';
 export const ADVERTENCIA_OT_POSTERIOR = '⚠️ OT abierta posterior a la fecha del JSON — revisar antes de cerrar';
 
-function fechaLocalDeValor(valor, timeZone = ZONA_HORARIA_MX) {
+export function fechaLocalDeValor(valor, timeZone = ZONA_HORARIA_MX) {
   if (valor === null || valor === undefined || valor === '') return '';
   if (typeof valor === 'string') {
     const limpio = valor.trim();
     if (!limpio) return '';
     return normalizarFechaRealizacionMX(limpio, Date.now(), timeZone);
   }
-  if (typeof valor === 'object' && typeof valor.seconds === 'number' && typeof valor.toDate !== 'function') {
-    return partesFechaLocal(new Date(valor.seconds * 1000), timeZone)?.clave || '';
+  return normalizarFechaRealizacionMX(valor, Date.now(), timeZone);
+}
+
+export function variantesFechaRealizacionConsulta(fecha, timeZone = ZONA_HORARIA_MX) {
+  const iso = fechaLocalDeValor(fecha, timeZone);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return [];
+  const [anio, mes, dia] = iso.split('-');
+  return [...new Set([
+    iso,
+    `${dia}/${mes}/${anio}`,
+    `${Number(dia)}/${Number(mes)}/${anio}`
+  ])];
+}
+
+export function fechaAperturaDeOrden(orden, timeZone = ZONA_HORARIA_MX) {
+  if (!orden || typeof orden !== 'object') return '';
+  const candidatos = [
+    orden.fecha_apertura,
+    orden.fechaApertura,
+    orden.created_at,
+    orden.createdAt,
+    orden.fecha_creacion,
+    orden.fecha,
+    orden.payload?.created_at,
+    orden.payload?.createdAt,
+    orden.payload?.fecha
+  ];
+  for (const candidato of candidatos) {
+    const clave = fechaLocalDeValor(candidato, timeZone);
+    if (clave) return clave;
   }
-  return partesFechaLocal(valor, timeZone)?.clave || '';
+  return '';
+}
+
+function timestampMsParaOrden(valor) {
+  if (valor === null || valor === undefined || valor === '') return 0;
+  if (valor instanceof Date) return Number.isNaN(valor.getTime()) ? 0 : valor.getTime();
+  if (typeof valor === 'number') return Number.isFinite(valor) ? valor : 0;
+  if (typeof valor === 'object') {
+    if (typeof valor.toDate === 'function') {
+      const fecha = valor.toDate();
+      return fecha instanceof Date && !Number.isNaN(fecha.getTime()) ? fecha.getTime() : 0;
+    }
+    const segs = typeof valor.seconds === 'number'
+      ? valor.seconds
+      : (typeof valor._seconds === 'number' ? valor._seconds : null);
+    if (segs !== null) return segs * 1000;
+    return 0;
+  }
+  const texto = String(valor).trim();
+  if (!texto) return 0;
+  if (/^\d{1,2}[/-]\d{1,2}[/-]\d{4}(?:$|[\s,T])/.test(texto)) {
+    const clave = normalizarFechaRealizacionMX(texto);
+    return clave ? (Date.parse(`${clave}T12:00:00Z`) || 0) : 0;
+  }
+  return Date.parse(texto) || 0;
+}
+
+function timestampAperturaOrden(orden) {
+  if (!orden || typeof orden !== 'object') return 0;
+  return (
+    timestampMsParaOrden(orden.fecha_apertura)
+    || timestampMsParaOrden(orden.fechaApertura)
+    || timestampMsParaOrden(orden.created_at)
+    || timestampMsParaOrden(orden.createdAt)
+    || timestampMsParaOrden(orden.fecha_creacion)
+    || timestampMsParaOrden(orden.fecha)
+  );
 }
 
 function folioOrdenTexto(orden) {
@@ -374,12 +466,18 @@ function folioOrdenTexto(orden) {
   return `OT-${folio}`;
 }
 
+function normalizarDescripcionComparacion(valor) {
+  return normalizarTextoSimple(valor).replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
 function quitarLineaEvidencia(texto) {
   return String(texto ?? '')
     .split(/\r?\n/)
     .map((linea) => linea.trim())
     .filter((linea) => linea && !/^evidencia\s*:/i.test(normalizarTextoSimple(linea)))
-    .join(' ');
+    .join(' ')
+    .replace(/(?:^|\s)evidencia\s*:[\s\S]*$/i, '')
+    .trim();
 }
 
 function descripcionSinEncabezado(texto) {
@@ -394,12 +492,13 @@ function descripcionSinEncabezado(texto) {
 function textosDescripcionOrden(orden) {
   const textos = new Set();
   const agregar = (valor) => {
-    const norm = normalizarTextoSimple(valor);
+    const norm = normalizarDescripcionComparacion(valor);
     if (norm) textos.add(norm);
   };
 
-  const comentario = String(orden?.comentarios_ejecutor ?? '').trim();
-  if (comentario) {
+  [orden?.comentarios_ejecutor, orden?.comentarios].forEach((campo) => {
+    const comentario = String(campo ?? '').trim();
+    if (!comentario) return;
     agregar(comentario);
     agregar(quitarLineaEvidencia(comentario));
     comentario
@@ -407,7 +506,10 @@ function textosDescripcionOrden(orden) {
       .map((linea) => linea.trim())
       .filter((linea) => linea && !/^evidencia\s*:/i.test(normalizarTextoSimple(linea)))
       .forEach(agregar);
-  }
+  });
+
+  agregar(orden?.descripcion);
+  agregar(orden?.falla);
 
   const descFalla = String(orden?.descripcion_falla ?? '').trim();
   if (descFalla) {
@@ -442,11 +544,16 @@ function textosDescripcionOrden(orden) {
 }
 
 function fechasDeOrdenCerrada(orden, timeZone = ZONA_HORARIA_MX) {
-  const fechaRealizacion = fechaLocalDeValor(orden?.fecha_realizacion, timeZone);
+  const fechaRealizacion = fechaLocalDeValor(orden?.fecha_realizacion, timeZone)
+    || fechaLocalDeValor(orden?.fechaRealizacion, timeZone);
   if (fechaRealizacion) return [fechaRealizacion];
   const respaldo = fechaLocalDeValor(orden?.cerrada_at, timeZone)
+    || fechaLocalDeValor(orden?.fecha_cierre, timeZone)
     || fechaLocalDeValor(orden?.fecha_apertura, timeZone)
-    || fechaLocalDeValor(orden?.created_at, timeZone);
+    || fechaLocalDeValor(orden?.fechaApertura, timeZone)
+    || fechaLocalDeValor(orden?.created_at, timeZone)
+    || fechaLocalDeValor(orden?.createdAt, timeZone)
+    || fechaLocalDeValor(orden?.fecha, timeZone);
   return respaldo ? [respaldo] : [];
 }
 
@@ -454,8 +561,8 @@ function buscarOTCerradaEquivalente(registro, ordenesCerradas, timeZone = ZONA_H
   if (!registro?.unidad || !registro?.fechaRealizacion) return null;
   const textosRegistro = new Set(
     [
-      normalizarTextoSimple(registro.comentariosEjecutor),
-      normalizarTextoSimple(quitarLineaEvidencia(registro.comentariosEjecutor))
+      normalizarDescripcionComparacion(registro.comentariosEjecutor),
+      normalizarDescripcionComparacion(quitarLineaEvidencia(registro.comentariosEjecutor))
     ].filter(Boolean)
   );
   if (!textosRegistro.size) return null;
@@ -562,8 +669,7 @@ export function planearImportacionCierresOT({
         const sistemasAjenos = registro.sistemas.length ? sistemasAjenosDeOrden(orden, registro.sistemas) : [];
         const fallasDistintas = contarFallasDistintas(orden);
         const multiFalla = fallasDistintas > 3 || sistemasAjenos.length > 0;
-        const fechaAperturaOT = fechaLocalDeValor(orden?.fecha_apertura, timeZone)
-          || fechaLocalDeValor(orden?.created_at, timeZone);
+        const fechaAperturaOT = fechaAperturaDeOrden(orden, timeZone);
         const otPosteriorAFechaJson = Boolean(
           fechaAperturaOT
           && registro.fechaRealizacion
@@ -586,8 +692,7 @@ export function planearImportacionCierresOT({
       .sort((a, b) =>
         b.puntajeTotal - a.puntajeTotal
         || Number(a.otPosteriorAFechaJson) - Number(b.otPosteriorAFechaJson)
-        || (Date.parse(b.orden.fecha_apertura || b.orden.created_at || '') || 0)
-          - (Date.parse(a.orden.fecha_apertura || a.orden.created_at || '') || 0)
+        || (timestampAperturaOrden(b.orden) - timestampAperturaOrden(a.orden))
       );
 
     if (candidatasOT.length) {
@@ -922,12 +1027,6 @@ export function filtrarOrdenesActivas(ordenes = []) {
 
 export function compactarOrdenActiva(orden = {}) {
   return compactarValorExportacionOT(orden, { profundidad: 0 }) || {};
-}
-
-function timestampMsParaOrden(valor) {
-  const ts = serializarTimestampExport(valor);
-  if (typeof ts === 'string') return Date.parse(ts) || 0;
-  return Date.parse(valor || '') || 0;
 }
 
 export function construirExportacionOTsActivas(ordenes = [], opciones = {}) {

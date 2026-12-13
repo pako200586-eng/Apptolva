@@ -11,7 +11,9 @@ import {
   construirExportacionOTsActivas,
   esOrdenAbierta,
   extraerRegistrosJsonCierres,
+  fechaAperturaDeOrden,
   fechaHoyLocalMX,
+  fechaLocalDeValor,
   filtrarOrdenesActivas,
   normalizarFechaRealizacionMX,
   normalizarRegistroCierre,
@@ -22,7 +24,8 @@ import {
   supervisorOficial,
   tipoEquipoDeUnidad,
   planearImportacionCierresOT,
-  puedeEliminarOT
+  puedeEliminarOT,
+  variantesFechaRealizacionConsulta
 } from '../apptolva_bitacora/js/importarCierresOT.js';
 import { ZONA_HORARIA_MX } from '../apptolva_bitacora/js/pendientesFallas.js';
 
@@ -950,4 +953,162 @@ test('compactarOrdenActiva y construirExportacionOTsActivas omiten campos pesado
   assert.match(adminHtml, /dashState\.ordenes\.length < LIMITE_ORDENES_TRABAJO/);
   assert.match(adminHtml, /fsWhere\('estatus',\s*'not-in',\s*\['CERRADA',\s*'TERMINADA'\]\)/);
   assert.match(adminHtml, /ot_activas_\$\{exportacion\.fecha_corte\}\.json/);
+});
+
+test('detecta duplicados con fechas DD/MM/YYYY, Firestore Timestamp y puntuación distinta', () => {
+  assert.deepEqual(
+    variantesFechaRealizacionConsulta('2026-12-05'),
+    ['2026-12-05', '05/12/2026', '5/12/2026']
+  );
+
+  const ts5Dic = { toDate: () => new Date('2026-12-05T18:00:00Z') };
+  const segs5Dic = { _seconds: Math.floor(Date.parse('2026-12-05T18:00:00Z') / 1000), _nanoseconds: 0 };
+
+  assert.equal(fechaLocalDeValor('05/12/2026'), '2026-12-05');
+  assert.equal(fechaLocalDeValor('05/12/2026 14:30:00'), '2026-12-05');
+  assert.equal(fechaLocalDeValor(ts5Dic), '2026-12-05');
+  assert.equal(fechaLocalDeValor(segs5Dic), '2026-12-05');
+
+  const ordenesCerradas = [
+    {
+      id: 'ot-642',
+      folio_ot: 642,
+      unidad: '13817',
+      estatus: 'TERMINADA',
+      sistema: 'SISTEMA HIDRÁULICO',
+      fecha_realizacion: '05/12/2026',
+      comentarios_ejecutor: 'Se cambiaron tornillos y base / soporte trasero de bomba hidraulica'
+    },
+    {
+      id: 'ot-644',
+      folio_ot: 644,
+      unidad: '13818',
+      estatus: 'CERRADA',
+      sistema: 'FRENOS',
+      fecha_realizacion: ts5Dic,
+      descripcion_falla: 'TRACTOCAMIÓN 13818 | FRENOS: Ajuste de balatas traseras'
+    },
+    {
+      id: 'ot-645',
+      folio_ot: 645,
+      unidad: '13819',
+      estatus: 'TERMINADA',
+      sistema: 'ELÉCTRICO',
+      fecha_realizacion: segs5Dic,
+      comentarios_ejecutor: 'Cambio de foco delantero'
+    }
+  ];
+
+  const plan = planearImportacionCierresOT({
+    ordenesAbiertas: [],
+    ordenesCerradas,
+    permitirCrearDirecta: true,
+    ahora: '2026-12-10T18:00:00Z',
+    registros: [
+      {
+        unidad: '13817',
+        sistemas: ['HIDRÁULICO'],
+        palabrasClave: ['bomba', 'tornillos'],
+        fechaRealizacion: '2026-12-05',
+        comentariosEjecutor: 'Se cambiaron tornillos y base/soporte trasero de bomba hidráulica.'
+      },
+      {
+        unidad: '13818',
+        sistemas: ['FRENOS'],
+        palabrasClave: ['balatas'],
+        fechaRealizacion: '2026-12-05',
+        comentariosEjecutor: 'Ajuste de balatas traseras.'
+      },
+      {
+        unidad: '13819',
+        sistemas: ['ELÉCTRICO'],
+        palabrasClave: ['foco'],
+        fechaRealizacion: '2026-12-05',
+        comentariosEjecutor: 'Cambio de foco delantero'
+      }
+    ]
+  });
+
+  assert.equal(plan.crearOTDirecta.length, 0);
+  assert.equal(plan.omitidas.length, 3);
+  assert.deepEqual(
+    plan.omitidas.map((o) => o.motivo),
+    [
+      'Ya registrada en OT-642 (TERMINADA)',
+      'Ya registrada en OT-644 (CERRADA)',
+      'Ya registrada en OT-645 (TERMINADA)'
+    ]
+  );
+});
+
+test('categoría A normaliza fecha_apertura y created_at en DD/MM/YYYY y Firestore Timestamp para advertir OT posterior', () => {
+  const ts9Dic = { toDate: () => new Date('2026-12-09T17:00:00Z') };
+  const segs9Dic = { _seconds: Math.floor(Date.parse('2026-12-09T17:00:00Z') / 1000), _nanoseconds: 0 };
+
+  assert.equal(
+    fechaAperturaDeOrden({ fecha_apertura: '08/12/2026 11:30:00' }),
+    '2026-12-08'
+  );
+  assert.equal(
+    fechaAperturaDeOrden({ created_at: ts9Dic }),
+    '2026-12-09'
+  );
+  assert.equal(
+    fechaAperturaDeOrden({ createdAt: segs9Dic }),
+    '2026-12-09'
+  );
+
+  const ordenesAbiertas = [
+    {
+      id: 'ot-745',
+      folio_ot: 745,
+      unidad: '14121',
+      estatus: 'NUEVA',
+      sistema: 'FRENOS',
+      descripcion_falla: 'Tracto 14121 | FRENOS: Fuga de aire en válvula',
+      fecha_apertura: '08/12/2026 11:30:00'
+    },
+    {
+      id: 'ot-746',
+      folio_ot: 746,
+      unidad: '14122',
+      estatus: 'NUEVA',
+      sistema: 'FRENOS',
+      descripcion_falla: 'Tracto 14122 | FRENOS: Cambio de balatas',
+      created_at: ts9Dic
+    },
+    {
+      id: 'ot-747',
+      folio_ot: 747,
+      unidad: '14123',
+      estatus: 'NUEVA',
+      sistema: 'FRENOS',
+      descripcion_falla: 'Tracto 14123 | FRENOS: Ajuste de matraca',
+      created_at: segs9Dic
+    }
+  ];
+
+  const plan = planearImportacionCierresOT({
+    ordenesAbiertas,
+    ahora: '2026-12-10T18:00:00Z',
+    registros: [
+      { unidad: '14121', palabrasClave: ['fuga de aire', 'valvula'], sistemas: ['FRENOS'], fechaRealizacion: '2026-12-05' },
+      { unidad: '14122', palabrasClave: ['balatas'], sistemas: ['FRENOS'], fechaRealizacion: '2026-12-05' },
+      { unidad: '14123', palabrasClave: ['matraca'], sistemas: ['FRENOS'], fechaRealizacion: '2026-12-05' }
+    ]
+  });
+
+  assert.equal(plan.cerrarOT.length, 3);
+  assert.deepEqual(plan.cerrarOT.map((item) => item.fechaAperturaOT), ['2026-12-08', '2026-12-09', '2026-12-09']);
+  plan.cerrarOT.forEach((item) => {
+    assert.equal(item.otPosteriorAFechaJson, true);
+    assert.equal(item.seleccionadaPorDefecto, false);
+    assert.equal(item.advertencia, ADVERTENCIA_OT_POSTERIOR);
+  });
+
+  const adminHtml = readFileSync(new URL('../apptolva_bitacora/admin.html', import.meta.url), 'utf8');
+  assert.match(adminHtml, /variantesFechaRealizacionConsulta/);
+  assert.match(adminHtml, /consultarPorCampo\('unidad',\s*unidadesConsulta\)/);
+  assert.match(adminHtml, /consultarPorCampo\('unidad_busqueda',\s*unidadesConsulta\)/);
+  assert.match(adminHtml, /fechaAperturaDeOrden\(item\.orden\)/);
 });

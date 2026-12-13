@@ -5720,6 +5720,7 @@
         const filasA = plan.cerrarOT.map((item) => {
           const folio = window.etiquetasOT.folioOrden(item.orden);
           const reg = item.registro;
+          const fechaApertura = item.fechaAperturaOT || importarCierresOT.fechaAperturaDeOrden(item.orden);
           const advertencias = Array.isArray(item.advertencias) && item.advertencias.length
             ? item.advertencias
             : (item.advertencia ? [item.advertencia] : []);
@@ -5733,7 +5734,7 @@
                   <span class="rounded bg-white px-1.5 py-0.5 font-bold text-slate-600 border border-slate-200">${escapeHtml(item.orden.estatus || 'NUEVA')} → Cierre</span>
                   <span class="text-slate-500">Fecha: <strong>${escapeHtml(reg.fechaRealizacion)}</strong></span>
                 </div>
-                <p class="mt-1 text-slate-700"><strong>OT abierta${item.fechaAperturaOT ? ` (${escapeHtml(item.fechaAperturaOT)})` : ''}:</strong> ${escapeHtml(item.orden.sistema || 'General')} · ${escapeHtml(item.orden.descripcion_falla || '')}</p>
+                <p class="mt-1 text-slate-700"><strong>OT abierta${fechaApertura ? ` (${escapeHtml(fechaApertura)})` : ''}:</strong> ${escapeHtml(item.orden.sistema || 'General')} · ${escapeHtml(item.orden.descripcion_falla || '')}</p>
                 ${advertencias.map((texto) => `<p class="mt-1 rounded border border-amber-300 bg-amber-100 px-2 py-1 font-bold text-amber-900 dark:border-amber-700 dark:bg-amber-950/70 dark:text-amber-300">${escapeHtml(texto)}</p>`).join('')}
                 <p class="mt-0.5 text-slate-600"><strong>Ejecutor:</strong> ${escapeHtml(reg.mecanico || item.orden.electromecanico || 'Sin especificar')}${reg.supervisor ? ` · <strong>Sup.:</strong> ${escapeHtml(reg.supervisor)}` : ''}</p>
                 ${reg.comentariosEjecutor ? `<p class="mt-0.5 italic text-slate-600">“${escapeHtml(reg.comentariosEjecutor)}”</p>` : ''}
@@ -5923,30 +5924,42 @@
 
     async function obtenerOrdenesParaImportacion(registros) {
       const ordenes = await obtenerOrdenes(true);
-      if (ordenes.length < LIMITE_ORDENES_TRABAJO) return ordenes;
-
-      const fechas = [...new Set(
-        (registros || [])
-          .map((crudo, indice) => importarCierresOT.normalizarRegistroCierre(crudo, indice).fechaRealizacion)
-          .filter(Boolean)
+      const normalizados = (registros || []).map((crudo, indice) =>
+        importarCierresOT.normalizarRegistroCierre(crudo, indice)
+      );
+      const variantesFechas = [...new Set(
+        normalizados.flatMap((reg) =>
+          importarCierresOT.variantesFechaRealizacionConsulta(reg.fechaRealizacion)
+        )
       )];
-      if (!fechas.length) return ordenes;
+      const unidadesConsulta = [...new Set(
+        normalizados.flatMap((reg) => [reg.unidad, reg.unidadOriginal]).filter(Boolean)
+      )];
 
       const porId = new Map(ordenes.map((orden) => [String(orden.id), orden]));
-      try {
-        for (let inicio = 0; inicio < fechas.length; inicio += 30) {
-          const lote = fechas.slice(inicio, inicio + 30);
-          const snapshot = await getDocsFromServer(fsQuery(
-            collection(db, 'ordenes_trabajo'),
-            fsWhere('fecha_realizacion', 'in', lote)
-          ));
-          snapshot.forEach((documento) => {
-            porId.set(documento.id, { id: documento.id, ...documento.data() });
-          });
+      const consultarPorCampo = async (campo, valores) => {
+        if (!valores.length) return;
+        try {
+          for (let inicio = 0; inicio < valores.length; inicio += 30) {
+            const lote = valores.slice(inicio, inicio + 30);
+            const snapshot = await getDocsFromServer(fsQuery(
+              collection(db, 'ordenes_trabajo'),
+              fsWhere(campo, 'in', lote)
+            ));
+            snapshot.forEach((documento) => {
+              porId.set(documento.id, { id: documento.id, ...documento.data() });
+            });
+          }
+        } catch (error) {
+          console.warn(`No se pudieron consultar OTs adicionales por ${campo}:`, error);
         }
-      } catch (error) {
-        console.warn('No se pudieron consultar OTs cerradas adicionales por fecha_realizacion:', error);
-      }
+      };
+
+      await Promise.all([
+        consultarPorCampo('fecha_realizacion', variantesFechas),
+        consultarPorCampo('unidad', unidadesConsulta),
+        consultarPorCampo('unidad_busqueda', unidadesConsulta)
+      ]);
       return [...porId.values()];
     }
 
