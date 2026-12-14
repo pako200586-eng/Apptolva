@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <script src="./js/firebase-config.js"></script>
     <script src="./js/firebase-config-runtime.js"></script>
     <meta name="theme-color" content="#ea580c">
@@ -21,6 +21,9 @@
         })();
     </script>
     <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="AppTolva">
     <meta name="application-name" content="AppTolva">
     <title>Soporte Operadores | AppTolva</title>
     <link rel="manifest" href="manifest.json">
@@ -42,7 +45,11 @@
         :root[data-theme="light"],
         :root:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
 
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background-color: #f8fafc; padding-bottom: 40px; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background-color: #f8fafc; padding-bottom: calc(40px + env(safe-area-inset-bottom)); min-height: 100vh; min-height: 100dvh; }
+        header.sticky { padding-top: calc(1rem + env(safe-area-inset-top)); }
+        @supports (-webkit-touch-callout: none) {
+            input, select, textarea { font-size: 16px !important; }
+        }
         input, textarea, select {
             background-color: #fff;
             color: #1f2937;
@@ -1721,12 +1728,33 @@
             if (modal) modal.classList.add('hidden');
         }
 
+        function exportarFirmaJpegConFondoBlanco(canvas, quality = 0.75) {
+            if (typeof window.apptolvaExportarCanvasAJpeg === 'function') {
+                return window.apptolvaExportarCanvasAJpeg(canvas, { quality });
+            }
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = canvas.width || 1;
+            tempCanvas.height = canvas.height || 1;
+            try {
+                const ctx = tempCanvas.getContext('2d');
+                if (ctx) {
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
+                    ctx.drawImage(canvas, 0, 0);
+                }
+                return tempCanvas.toDataURL('image/jpeg', quality);
+            } finally {
+                tempCanvas.width = 0;
+                tempCanvas.height = 0;
+            }
+        }
+
         function guardarFirmaModal() {
             if (!hasStroke) {
                 alert("⚠️ Por favor dibuje su firma en el recuadro antes de guardar.");
                 return;
             }
-            const dataUrl = modalCanvas.toDataURL("image/png");
+            const dataUrl = exportarFirmaJpegConFondoBlanco(modalCanvas, 0.75);
             const key = currentSigType === 'op' ? 'apptolva_sig_op' : currentSigType === 'op2' ? 'apptolva_sig_op2' : 'apptolva_sig_sup';
             if (!setSig(key, dataUrl)) {
                 alert("⚠️ La memoria del dispositivo está llena. La firma se conserva solo mientras la app esté abierta; genera el PDF antes de salir.");
@@ -2183,35 +2211,33 @@
             checklistConfirmadoActual = null;
             document.getElementById('checklistConfirmModal')?.classList.add('hidden');
             limpiarEstadoChecklistPorCompleto();
+            ignorarAutoGuardado = false;
             if (actual?.btn) {
                 restaurarBoton(actual.btn, actual.originalText, actual.msg);
             }
-            setTimeout(() => { ignorarAutoGuardado = false; }, 300);
             nav(destino);
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
 
         document.getElementById('btnChecklistDescargarPdf')?.addEventListener('click', async () => {
             const actual = checklistConfirmadoActual;
-            if (!actual?.doc) return;
+            if (!actual?.doc && !actual?.blob) return;
             const feedbackEl = document.getElementById('checklistPdfFeedback');
             try {
-                const esIOS = typeof window.apptolvaEsDispositivoIOS === 'function' && window.apptolvaEsDispositivoIOS();
-                const file = (typeof File === 'function' && actual.blob)
-                    ? new File([actual.blob], actual.nombreArchivo, { type: 'application/pdf' })
-                    : null;
-                if (esIOS && file && navigator.canShare?.({ files: [file] })) {
-                    await navigator.share({ files: [file], title: actual.nombreArchivo });
+                let res = null;
+                if (typeof window.apptolvaCompartirODescargarPdf === 'function') {
+                    res = await window.apptolvaCompartirODescargarPdf(actual.blob || actual.doc, actual.nombreArchivo);
                 } else {
                     actual.doc.save(actual.nombreArchivo);
                 }
+                if (res?.modo === 'cancelled') return;
                 if (feedbackEl) {
                     feedbackEl.textContent = '✅ PDF listo.';
                     feedbackEl.classList.remove('hidden');
                 }
             } catch (err) {
                 if (err?.name === 'AbortError') return;
-                actual.doc.save(actual.nombreArchivo);
+                actual.doc?.save?.(actual.nombreArchivo);
             }
         });
 
@@ -2257,6 +2283,13 @@
         let isListening = false;
         let activeSpeech = null;
         let availableVoices = [];
+        const aiRespuestasAudio = new Map();
+        let aiAudioSeq = 0;
+
+        function reproducirRespuestaAI(id) {
+            const texto = aiRespuestasAudio.get(id);
+            if (texto) speak(texto);
+        }
 
         if ('speechSynthesis' in window) {
             availableVoices = window.speechSynthesis.getVoices();
@@ -2367,7 +2400,9 @@
                 if(document.getElementById(loadingId)) document.getElementById(loadingId).remove();
 
                 const txt = d.candidates?.[0]?.content?.parts?.[0]?.text || "Falla en comunicación.";
-                box.innerHTML += `<div class="flex justify-start mb-2"><div class="bg-orange-600 text-white p-3 rounded-lg rounded-tl-none max-w-[95%] text-sm shadow-md leading-relaxed"><i class="fas fa-tools text-orange-200 mr-1"></i> ${formatText(txt)}</div></div>`;
+                const respId = `ai-resp-${++aiAudioSeq}`;
+                aiRespuestasAudio.set(respId, txt);
+                box.innerHTML += `<div class="flex justify-start mb-2"><div class="bg-orange-600 text-white p-3 rounded-lg rounded-tl-none max-w-[95%] text-sm shadow-md leading-relaxed"><div><i class="fas fa-tools text-orange-200 mr-1"></i> ${formatText(txt)}</div><button type="button" onclick="reproducirRespuestaAI('${respId}')" class="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-white/20 hover:bg-white/30 px-2.5 py-1 text-xs font-bold text-white"><i class="fas fa-volume-up" aria-hidden="true"></i><span>Escuchar</span></button></div></div>`;
                 speak(txt);
             } catch(e) {
                 if(document.getElementById(loadingId)) document.getElementById(loadingId).remove();
@@ -2466,7 +2501,7 @@
         } from "./js/firebase-sdk.js?v=177";
         import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "./js/firebase-sdk.js?v=177";
         import { iniciarSincronizacionOperadores } from "./js/sincronizarOperadores.js";
-        import { crearFirestoreResiliente, esDispositivoIOS, esperarConTimeout, inicializarProteccionIOS } from "./js/iosCompat.js";
+        import { compartirODescargarPdf, crearFirestoreResiliente, esDispositivoIOS, esperarConTimeout, exportarCanvasAJpegSobreBlanco, inicializarProteccionIOS } from "./js/iosCompat.js";
         import { actualizarLicenciaPerfilCache, borrarPerfil, borrarRespaldoReporte, debeSincronizarPerfilOperador, esFechaIsoValida, evaluarFechaVigencia, extraerNumeroEmpleado, guardarPerfil, guardarRespaldoReporte, hayTrabajoAnterior, intervaloHistorial, leerPerfil, listarRespaldosReportes, normalizarLicencia, normalizarUsuarioAcceso, perfilValido, permisosMenu, puedeVerHistorial, registrarEspacio, validarEntrada } from "./js/controlSesion.js";
         import {
             TIEMPO_MINIMO_INSPECCION_SEG,
@@ -2502,6 +2537,8 @@
         }
        
         window.apptolvaEsDispositivoIOS = esDispositivoIOS;
+        window.apptolvaCompartirODescargarPdf = compartirODescargarPdf;
+        window.apptolvaExportarCanvasAJpeg = exportarCanvasAJpegSobreBlanco;
         const firebaseConfig = getFirebaseConfig();
 
         if (!firebaseConfig.apiKey || firebaseConfig.apiKey.startsWith("__")) {

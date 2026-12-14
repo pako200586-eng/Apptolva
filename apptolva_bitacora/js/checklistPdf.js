@@ -222,7 +222,7 @@
     cajas.forEach((sig) => {
       if (firmaValida(sig.img)) {
         try {
-          const formato = sig.img.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG';
+          const formato = /^data:image\/jpe?g/i.test(sig.img) ? 'JPEG' : 'PNG';
           doc.addImage(sig.img, formato, sig.x, sigY, sigW, 18, undefined, 'FAST');
         } catch (e) {
           console.warn('Error al estampar firma ' + sig.cargo + ':', e);

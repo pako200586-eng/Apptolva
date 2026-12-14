@@ -2,7 +2,13 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="AppTolva">
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
   <script src="./js/firebase-config.js"></script>
   <script src="./js/firebase-config-runtime.js"></script>
   <meta name="theme-color" content="#7c2d12">
@@ -38,7 +44,10 @@
     :root[data-theme="light"],
     :root:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
 
-    body { background: #f4f1ec; color: #1f2933; font-family: ui-sans-serif, system-ui, sans-serif; }
+    body { background: #f4f1ec; color: #1f2933; font-family: ui-sans-serif, system-ui, sans-serif; min-height: 100vh; min-height: 100dvh; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+    @supports (-webkit-touch-callout: none) {
+      input, select, textarea { font-size: 16px !important; }
+    }
     input, textarea, select {
       background-color: #fff;
       color: #1f2937;

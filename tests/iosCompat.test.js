@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import {
+  compartirODescargarPdf,
   crearFirestoreResiliente,
   esDispositivoIOS,
   esModoStandalone,
   esNavegadorEmbebido,
   esperarConTimeout,
+  exportarCanvasAJpegSobreBlanco,
+  formatoImagenDataUrl,
   parseFechaSegura
 } from '../apptolva_bitacora/js/iosCompat.js';
 
@@ -144,7 +147,7 @@ test('crearFirestoreResiliente usa singleTab en iOS, multiTab en Android y fallb
 
 test('sw.js mantiene timeout, waitUntil y emite notificación silenciosa en iOS cuando push local no aplica', async () => {
   const swSource = readFileSync(new URL('../apptolva_bitacora/sw.js', import.meta.url), 'utf8');
-  assert.match(swSource, /const CACHE_VERSION = "v177";/);
+  assert.match(swSource, /const CACHE_VERSION = "v178";/);
   assert.match(swSource, /"\.\/js\/firebase-sdk\.js\?v=177"/);
   assert.match(swSource, /"\.\/js\/iosCompat\.js"/);
   assert.match(swSource, /new AbortController\(\)/);
@@ -405,4 +408,178 @@ test('index.html limpia borrador y firmas al reabrir si el checklist anterior ya
   // No debe borrar respaldos pendientes ni datos compartidos hacia bitácora
   assert.equal(storageMap.has('apptolva_pending_firestore_backup_rep1'), true);
   assert.equal(storageMap.has('nom087_checklist_compartido'), true);
+});
+
+test('compartirODescargarPdf usa navigator.share en iOS y revoca Blob URLs previas en fallback', async () => {
+  const compartidos = [];
+  const resShare = await compartirODescargarPdf(
+    { output: () => new Blob(['pdf'], { type: 'application/pdf' }) },
+    'REPORTE_14123.pdf',
+    {
+      nav: {
+        userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)',
+        canShare: ({ files }) => files.length === 1 && files[0].type === 'application/pdf',
+        share: async (data) => { compartidos.push(data); }
+      }
+    }
+  );
+  assert.equal(resShare.modo, 'share');
+  assert.equal(compartidos.length, 1);
+  assert.equal(compartidos[0].files[0].name, 'REPORTE_14123.pdf');
+
+  const resCancel = await compartirODescargarPdf(
+    new Blob(['pdf'], { type: 'application/pdf' }),
+    'CANCELADO.pdf',
+    {
+      nav: {
+        userAgent: 'iPhone',
+        canShare: () => true,
+        share: async () => { throw Object.assign(new Error('cancelado'), { name: 'AbortError' }); }
+      }
+    }
+  );
+  assert.equal(resCancel.modo, 'cancelled');
+
+  const creados = [];
+  const revocados = [];
+  const abiertas = [];
+  const urlApi = {
+    createObjectURL: () => {
+      const u = `blob:pdf-${creados.length + 1}`;
+      creados.push(u);
+      return u;
+    },
+    revokeObjectURL: (u) => { revocados.push(u); }
+  };
+  const navIosSinShare = { userAgent: 'iPhone' };
+  const winOpen = { open: (u) => { abiertas.push(u); return {}; } };
+
+  const fb1 = await compartirODescargarPdf(new Blob(['1'], { type: 'application/pdf' }), 'a.pdf', {
+    nav: navIosSinShare, win: winOpen, urlApi, doc: null
+  });
+  const fb2 = await compartirODescargarPdf(new Blob(['2'], { type: 'application/pdf' }), 'b.pdf', {
+    nav: navIosSinShare, win: winOpen, urlApi, doc: null
+  });
+  assert.equal(fb1.modo, 'blob-url');
+  assert.equal(fb2.modo, 'blob-url');
+  assert.deepEqual(abiertas, ['blob:pdf-1', 'blob:pdf-2']);
+  assert.deepEqual(revocados, ['blob:pdf-1']);
+
+  const guardados = [];
+  const resDesktop = await compartirODescargarPdf(
+    { save: (n) => guardados.push(n), output: () => new Blob(['x'], { type: 'application/pdf' }) },
+    'desktop.pdf',
+    { nav: { userAgent: 'Mozilla/5.0 (Windows NT 10.0)' } }
+  );
+  assert.equal(resDesktop.modo, 'save');
+  assert.deepEqual(guardados, ['desktop.pdf']);
+});
+
+test('exportarCanvasAJpegSobreBlanco pinta fondo blanco, libera canvas y formatoImagenDataUrl distingue JPEG/PNG', () => {
+  const ops = [];
+  const tempCanvas = {
+    width: 0,
+    height: 0,
+    getContext: () => ({
+      set fillStyle(v) { ops.push(['fillStyle', v]); },
+      fillRect: (...args) => ops.push(['fillRect', ...args]),
+      drawImage: (...args) => ops.push(['drawImage', ...args])
+    }),
+    toDataURL: (mime, q) => {
+      ops.push(['toDataURL', mime, q]);
+      return 'data:image/jpeg;base64,OK';
+    }
+  };
+  const sourceCanvas = { width: 500, height: 240 };
+  const out = exportarCanvasAJpegSobreBlanco(sourceCanvas, {
+    quality: 0.75,
+    doc: { createElement: () => tempCanvas }
+  });
+
+  assert.equal(out, 'data:image/jpeg;base64,OK');
+  assert.deepEqual(ops[0], ['fillStyle', '#FFFFFF']);
+  assert.deepEqual(ops[1], ['fillRect', 0, 0, 500, 240]);
+  assert.deepEqual(ops[2], ['drawImage', sourceCanvas, 0, 0]);
+  assert.deepEqual(ops[3], ['toDataURL', 'image/jpeg', 0.75]);
+  assert.equal(tempCanvas.width, 0);
+  assert.equal(tempCanvas.height, 0);
+
+  assert.equal(formatoImagenDataUrl('data:image/jpeg;base64,AAA'), 'JPEG');
+  assert.equal(formatoImagenDataUrl('data:image/jpg;base64,AAA'), 'JPEG');
+  assert.equal(formatoImagenDataUrl('data:image/png;base64,AAA'), 'PNG');
+});
+
+test('cerrarModalChecklistConfirmado limpia apptolva_checklist_ultimo_enviado y restaura ignorarAutoGuardado', () => {
+  const indexHtml = readFileSync(new URL('../apptolva_bitacora/index.html', import.meta.url), 'utf8');
+  const start = indexHtml.indexOf('        function cerrarModalChecklistConfirmado(');
+  const end = indexHtml.indexOf("        document.getElementById('btnChecklistDescargarPdf')", start);
+  assert.ok(start >= 0 && end > start);
+
+  const clases = { add() {}, remove() {} };
+  let limpiado = false;
+  let restaurado = false;
+  let navegadoA = null;
+  const context = vm.createContext({
+    checklistConfirmadoActual: { btn: {}, originalText: 'Enviar', msg: {} },
+    ignorarAutoGuardado: true,
+    document: { getElementById: () => ({ classList: clases }) },
+    limpiarEstadoChecklistPorCompleto: () => { limpiado = true; },
+    restaurarBoton: () => { restaurado = true; },
+    nav: (d) => { navegadoA = d; },
+    window: { scrollTo() {} }
+  });
+  vm.runInContext(indexHtml.slice(start, end), context);
+  context.cerrarModalChecklistConfirmado('rev');
+
+  assert.equal(limpiado, true);
+  assert.equal(restaurado, true);
+  assert.equal(navegadoA, 'rev');
+  assert.equal(context.ignorarAutoGuardado, false);
+  assert.equal(context.checklistConfirmadoActual, null);
+});
+
+test('Fases 3 y 4: viewer iOS sin iframe, compresión segura en emergencia, degradación WebKit y UX móvil en los 8 HTML', () => {
+  const viewerHtml = readFileSync(new URL('../apptolva_bitacora/viewer.html', import.meta.url), 'utf8');
+  assert.match(viewerHtml, /mostrarVistaPdfIOS/);
+  assert.match(viewerHtml, /apptolvaCompartirODescargarPdf/);
+  assert.match(viewerHtml, /Abrir \/ Compartir PDF/);
+
+  const emergenciaHtml = readFileSync(new URL('../apptolva_bitacora/emergencia.html', import.meta.url), 'utf8');
+  assert.match(emergenciaHtml, /URL\.createObjectURL\(file\)/);
+  assert.match(emergenciaHtml, /URL\.revokeObjectURL\(objUrl\)/);
+  assert.match(emergenciaHtml, /canvas\.width = 0;\s*canvas\.height = 0;/);
+  assert.doesNotMatch(emergenciaHtml, /readAsDataURL/);
+
+  const indexHtml = readFileSync(new URL('../apptolva_bitacora/index.html', import.meta.url), 'utf8');
+  assert.match(indexHtml, /exportarFirmaJpegConFondoBlanco/);
+  assert.match(indexHtml, /reproducirRespuestaAI/);
+  assert.match(indexHtml, /<span>Escuchar<\/span>/);
+
+  const bitacoraHtml = readFileSync(new URL('../apptolva_bitacora/bitacora_master.html', import.meta.url), 'utf8');
+  assert.match(bitacoraHtml, /window\.volverAlMenuSeguro/);
+  assert.doesNotMatch(bitacoraHtml, /onclick="window\.history\.back\(\)"/);
+  assert.match(bitacoraHtml, /id="btnEscanerVIN"/);
+  assert.match(bitacoraHtml, /id="vinManualHint"/);
+  assert.match(bitacoraHtml, /id="bitacoraPdfModal"/);
+
+  const htmlPages = [
+    'index.html',
+    'bitacora_master.html',
+    'emergencia.html',
+    'viewer.html',
+    'ranking.html',
+    'evaluaciones.html',
+    'evaluacion_apptolva.html',
+    'admin.html'
+  ];
+
+  for (const page of htmlPages) {
+    const content = readFileSync(new URL(`../apptolva_bitacora/${page}`, import.meta.url), 'utf8');
+    assert.match(content, /viewport-fit=cover/, `${page} debe incluir viewport-fit=cover`);
+    assert.match(content, /name="apple-mobile-web-app-capable" content="yes"/, `${page} debe incluir apple-mobile-web-app-capable`);
+    assert.match(content, /rel="apple-touch-icon"/, `${page} debe incluir apple-touch-icon`);
+    assert.match(content, /env\(safe-area-inset-/, `${page} debe aplicar safe-area-inset`);
+    assert.match(content, /font-size:\s*16px\s*!important/, `${page} debe asegurar inputs 16px en iOS`);
+    assert.match(content, /100dvh/, `${page} debe incluir fallback progresivo 100dvh`);
+  }
 });

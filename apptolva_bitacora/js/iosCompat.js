@@ -144,6 +144,7 @@ export function mostrarBannerInstalacionIOS({
     'background:#7c2d12',
     'color:#fff7ed',
     'padding:10px 12px',
+    'padding-top:calc(10px + env(safe-area-inset-top))',
     'font-family:-apple-system,BlinkMacSystemFont,sans-serif',
     'font-size:12px',
     'line-height:1.35',
@@ -201,7 +202,7 @@ function mostrarBannerActualizacionSW(doc, win) {
   banner.setAttribute('role', 'status');
   banner.style.cssText = [
     'position:fixed',
-    'bottom:12px',
+    'bottom:calc(12px + env(safe-area-inset-bottom))',
     'left:12px',
     'right:12px',
     'z-index:9995',
@@ -337,4 +338,117 @@ export function inicializarProteccionIOS({
     doc?.removeEventListener?.('visibilitychange', onVisibilityChange);
     win?.removeEventListener?.('pageshow', onPageShow);
   };
+}
+
+export function formatoImagenDataUrl(dataUrl) {
+  const texto = String(dataUrl || '').trim().toLowerCase();
+  return texto.startsWith('data:image/jpeg') || texto.startsWith('data:image/jpg') ? 'JPEG' : 'PNG';
+}
+
+export function exportarCanvasAJpegSobreBlanco(sourceCanvas, { quality = 0.75, doc = globalThis.document } = {}) {
+  if (!sourceCanvas || !doc?.createElement) return '';
+  const tempCanvas = doc.createElement('canvas');
+  const w = Number(sourceCanvas.width) || 1;
+  const h = Number(sourceCanvas.height) || 1;
+  tempCanvas.width = w;
+  tempCanvas.height = h;
+  try {
+    const ctx = tempCanvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(sourceCanvas, 0, 0);
+    }
+    return tempCanvas.toDataURL('image/jpeg', quality);
+  } finally {
+    tempCanvas.width = 0;
+    tempCanvas.height = 0;
+  }
+}
+
+let ultimoPdfBlobUrl = null;
+
+function normalizarPdfABlob(blobOJsPdf, blobCtor = globalThis.Blob) {
+  if (!blobOJsPdf) return null;
+  if (typeof blobOJsPdf.output === 'function') {
+    const out = blobOJsPdf.output('blob');
+    if (out && out.type === 'application/pdf') return out;
+    return typeof blobCtor === 'function' ? new blobCtor([out], { type: 'application/pdf' }) : out;
+  }
+  if (blobOJsPdf.type === 'application/pdf') return blobOJsPdf;
+  return typeof blobCtor === 'function' ? new blobCtor([blobOJsPdf], { type: 'application/pdf' }) : blobOJsPdf;
+}
+
+export async function compartirODescargarPdf(
+  blobOJsPdf,
+  nombreArchivo = 'documento.pdf',
+  {
+    win = globalThis.window,
+    nav = globalThis.navigator,
+    doc = globalThis.document,
+    urlApi = globalThis.URL,
+    fileCtor = globalThis.File,
+    blobCtor = globalThis.Blob
+  } = {}
+) {
+  const nombre = String(nombreArchivo || 'documento.pdf').trim() || 'documento.pdf';
+  const blob = normalizarPdfABlob(blobOJsPdf, blobCtor);
+  const esIOS = esDispositivoIOS(nav);
+
+  if (esIOS && blob && typeof fileCtor === 'function' && typeof nav?.canShare === 'function' && typeof nav?.share === 'function') {
+    const archivo = new fileCtor([blob], nombre, { type: 'application/pdf' });
+    if (nav.canShare({ files: [archivo] })) {
+      try {
+        await nav.share({ files: [archivo], title: nombre });
+        return { modo: 'share' };
+      } catch (error) {
+        if (error?.name === 'AbortError') {
+          return { modo: 'cancelled' };
+        }
+      }
+    }
+  }
+
+  if (!esIOS && typeof blobOJsPdf?.save === 'function') {
+    blobOJsPdf.save(nombre);
+    return { modo: 'save' };
+  }
+
+  if (!blob || typeof urlApi?.createObjectURL !== 'function') {
+    if (typeof blobOJsPdf?.save === 'function') {
+      blobOJsPdf.save(nombre);
+      return { modo: 'save' };
+    }
+    throw new Error('No se pudo exportar el PDF.');
+  }
+
+  if (ultimoPdfBlobUrl && typeof urlApi.revokeObjectURL === 'function') {
+    try { urlApi.revokeObjectURL(ultimoPdfBlobUrl); } catch { /* noop */ }
+  }
+  const blobUrl = urlApi.createObjectURL(blob);
+  ultimoPdfBlobUrl = blobUrl;
+
+  if (esIOS) {
+    let ventana = null;
+    try {
+      ventana = win?.open?.(blobUrl, '_blank', 'noopener') || null;
+    } catch { /* popup bloqueado */ }
+    if (ventana) {
+      return { modo: 'blob-url', url: blobUrl };
+    }
+  }
+
+  if (doc?.createElement) {
+    const link = doc.createElement('a');
+    link.href = blobUrl;
+    link.download = nombre;
+    if (esIOS) {
+      link.target = '_blank';
+      link.rel = 'noopener';
+    }
+    doc.body?.appendChild?.(link);
+    link.click();
+    link.remove?.();
+  }
+  return { modo: 'blob-url', url: blobUrl };
 }

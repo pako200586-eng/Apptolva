@@ -2,10 +2,13 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <script src="./js/firebase-config.js"></script>
     <script src="./js/firebase-config-runtime.js"></script>
     <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="AppTolva">
     <meta name="theme-color" content="#F28B00">
     <meta name="application-name" content="AppTolva">
     <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png">
@@ -30,7 +33,11 @@
 
     <style>
         :root { color-scheme: light; }
-        body { user-select: none; -webkit-user-select: none; padding-bottom: 30px; background-color: #f3f4f6; }
+        body { user-select: none; -webkit-user-select: none; padding-bottom: calc(30px + env(safe-area-inset-bottom)); min-height: 100vh; min-height: 100dvh; background-color: #f3f4f6; }
+        nav.sticky { padding-top: calc(0.5rem + env(safe-area-inset-top)); }
+        @supports (-webkit-touch-callout: none) {
+            input, select, textarea { font-size: 16px !important; }
+        }
         body.auth-pending { visibility: hidden; }
         input, textarea, select {
             user-select: text;
@@ -59,7 +66,7 @@
     <nav class="bg-gradient-to-r from-orange-600 to-[#F28B00] text-white p-2 shadow-lg sticky top-0 z-50">
         <div class="container mx-auto flex justify-between items-center">
             <div class="flex items-center gap-2">
-                <button onclick="window.history.back()" class="bg-white/20 hover:bg-white/30 p-2 rounded-lg text-white border border-white/10 active:scale-95 transition" title="Volver al Menú">
+                <button type="button" onclick="window.volverAlMenuSeguro()" class="bg-white/20 hover:bg-white/30 p-2 rounded-lg text-white border border-white/10 active:scale-95 transition" title="Volver al Menú" aria-label="Volver al Menú">
                     <i class="fas fa-home text-lg"></i>
                 </button>
                 <div class="hidden sm:block text-xs font-bold tracking-wide">NOM-087 · Bitácora Digital</div>
@@ -161,8 +168,9 @@
                 <div class="col-span-2"><label class="text-xs font-bold text-gray-500 block mb-1">No. Serie Vehicular (VIN)</label>
                     <div class="flex gap-2">
                         <input type="text" id="vin" class="bachoco-input w-full rounded-lg p-2 uppercase border border-gray-300 font-mono text-xs" placeholder="1FUJA6CG57LW86529" maxlength="17">
-                        <button type="button" onclick="abrirEscanerVIN()" class="bg-orange-500 text-white px-3 rounded-lg shadow active:scale-95 transition" title="Escanear VIN con la cámara"><i class="fas fa-camera"></i></button>
+                        <button type="button" id="btnEscanerVIN" onclick="abrirEscanerVIN()" class="bg-orange-500 text-white px-3 rounded-lg shadow active:scale-95 transition" title="Escanear VIN con la cámara"><i class="fas fa-camera"></i></button>
                     </div>
+                    <p id="vinManualHint" class="hidden mt-1 text-[11px] text-gray-500">Captura el VIN manualmente (escáner de cámara no disponible en este navegador).</p>
                 </div>
                 <div id="vinScanModal" class="hidden fixed inset-0 z-[100] bg-black/90 flex flex-col items-center justify-center p-4">
                     <p class="text-white text-sm font-bold mb-2">Apunta al código de barras o QR del VIN (parabrisas / puerta)</p>
@@ -398,6 +406,23 @@
                 <div id="qrTextContent"><span style="color:#F28B00;font-weight:bold">Procesando bitácora…</span></div>
             </div>
             <p class="text-[9px] text-gray-400 mt-2">Funciona en línea o directamente fuera de cobertura celular.</p>
+        </div>
+    </div>
+
+    <!-- Modal PDF iOS -->
+    <div id="bitacoraPdfModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-[95] p-4" role="dialog" aria-modal="true" aria-labelledby="bitacoraPdfModalTitle">
+        <div class="bg-white rounded-2xl p-5 w-full max-w-sm shadow-2xl text-center space-y-3">
+            <div class="w-12 h-12 rounded-full bg-orange-100 text-orange-600 flex items-center justify-center mx-auto">
+                <i class="fas fa-file-pdf text-xl"></i>
+            </div>
+            <h3 id="bitacoraPdfModalTitle" class="font-black text-gray-800 text-base">PDF NOM-087 Listo</h3>
+            <p id="bitacoraPdfNombre" class="text-xs font-mono text-gray-500 break-all"></p>
+            <button type="button" id="btnBitacoraDescargarPdf" class="w-full bg-orange-600 hover:bg-orange-700 text-white font-black py-3.5 px-4 rounded-xl shadow-lg active:scale-95 transition text-sm">
+                📄 Abrir / Compartir PDF
+            </button>
+            <button type="button" onclick="document.getElementById('bitacoraPdfModal').classList.add('hidden')" class="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2.5 rounded-xl text-xs">
+                Listo / Cerrar
+            </button>
         </div>
     </div>
 
@@ -1489,6 +1514,7 @@
             const el = document.createElement('div');
             el.id = 'bannerSugerencia';
             el.className = 'fixed bottom-4 left-3 right-3 z-[90] bg-white border-l-4 border-orange-500 rounded-lg shadow-xl p-3 text-sm';
+            el.style.bottom = 'calc(1rem + env(safe-area-inset-bottom))';
             const p = document.createElement('p');
             p.className = 'font-bold text-gray-800 mb-2';
             p.textContent = mensaje;
@@ -1759,7 +1785,52 @@
         })();
         monitorTick();
 
+        window.volverAlMenuSeguro = function() {
+            try {
+                const ref = document.referrer ? new URL(document.referrer) : null;
+                if (window.history.length > 1 && ref && ref.origin === window.location.origin && !ref.pathname.endsWith('/bitacora_master.html')) {
+                    window.history.back();
+                    return;
+                }
+            } catch (e) {}
+            window.location.href = './index.html';
+        };
+
+        let logoBachocoDataUrlCache = null;
+        fetch('./img/logo-bachoco.jpg')
+            .then((r) => (r.ok ? r.blob() : null))
+            .then((b) => {
+                if (!b) return;
+                const fr = new FileReader();
+                fr.onload = () => { logoBachocoDataUrlCache = fr.result; };
+                fr.readAsDataURL(b);
+            })
+            .catch(() => {});
+
+        function abrirModalPdfBitacora(nombreArchivo) {
+            const modal = document.getElementById('bitacoraPdfModal');
+            const lbl = document.getElementById('bitacoraPdfNombre');
+            if (lbl) lbl.textContent = nombreArchivo;
+            modal?.classList.remove('hidden');
+        }
+
+        document.getElementById('btnBitacoraDescargarPdf')?.addEventListener('click', () => {
+            const actual = window.__apptolvaUltimoPdfBitacora;
+            if (!actual) return;
+            if (typeof window.apptolvaCompartirODescargarPdf === 'function') {
+                window.apptolvaCompartirODescargarPdf(actual.blob || actual.doc, actual.nombreArchivo).catch(() => {
+                    actual.doc?.save?.(actual.nombreArchivo);
+                });
+            } else {
+                actual.doc?.save?.(actual.nombreArchivo);
+            }
+        });
+
         let vinStream = null, vinScanActivo = false;
+        if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) {
+            document.getElementById('btnEscanerVIN')?.classList.add('hidden');
+            document.getElementById('vinManualHint')?.classList.remove('hidden');
+        }
         window.cerrarEscanerVIN = function() {
             vinScanActivo = false;
             if (vinStream) { vinStream.getTracks().forEach(t => t.stop()); vinStream = null; }
@@ -1862,14 +1933,20 @@
 
             doc.setFillColor(...naranja); doc.rect(0, 0, 210, 22, 'F');
             try {
-                const logoResp = await fetch('./img/logo-bachoco.jpg');
-                if (logoResp.ok) {
-                    const logoUrl = await new Promise((res, rej) => {
-                        const fr = new FileReader();
-                        fr.onload = () => res(fr.result);
-                        fr.onerror = rej;
-                        logoResp.blob().then(b => fr.readAsDataURL(b), rej);
-                    });
+                let logoUrl = logoBachocoDataUrlCache;
+                if (!logoUrl) {
+                    const logoResp = await fetch('./img/logo-bachoco.jpg');
+                    if (logoResp.ok) {
+                        logoUrl = await new Promise((res, rej) => {
+                            const fr = new FileReader();
+                            fr.onload = () => res(fr.result);
+                            fr.onerror = rej;
+                            logoResp.blob().then(b => fr.readAsDataURL(b), rej);
+                        });
+                        logoBachocoDataUrlCache = logoUrl;
+                    }
+                }
+                if (logoUrl) {
                     doc.setFillColor(255, 255, 255); doc.rect(3, 4, 42, 14, 'F');
                     doc.addImage(logoUrl, 'JPEG', 4, 5.2, 40, 10.8, undefined, 'FAST');
                 }
@@ -2048,13 +2125,23 @@
             const sigSupData = getSig('nom087_signatureSup');
 
             doc.line(30, y + 20, 80, y + 20);
-            if (sigOpData) { try { doc.addImage(sigOpData, 'JPEG', 35, y, 40, 18); } catch (e) {} }
+            if (sigOpData) {
+                try {
+                    const fmtOp = /^data:image\/jpe?g/i.test(sigOpData) ? 'JPEG' : 'PNG';
+                    doc.addImage(sigOpData, fmtOp, 35, y, 40, 18);
+                } catch (e) {}
+            }
             doc.setFontSize(7); doc.text("FIRMA CONDUCTOR", 55, y + 23, { align: "center" });
             doc.setFontSize(5); doc.text(selectedOperator.nombre, 55, y + 26, { align: "center" });
             doc.text("Lic. Federal: " + (document.getElementById('license').value || ""), 55, y + 29, { align: "center" });
 
             doc.line(120, y + 20, 170, y + 20);
-            if (sigSupData) { try { doc.addImage(sigSupData, 'JPEG', 125, y, 40, 18); } catch (e) {} }
+            if (sigSupData) {
+                try {
+                    const fmtSup = /^data:image\/jpe?g/i.test(sigSupData) ? 'JPEG' : 'PNG';
+                    doc.addImage(sigSupData, fmtSup, 125, y, 40, 18);
+                } catch (e) {}
+            }
             doc.setFontSize(7); doc.text("FIRMA SUPERVISOR / DESPACHADOR", 145, y + 23, { align: "center" });
 
             y += 33;
@@ -2101,7 +2188,15 @@
                 ry += (split.length * 3.5) + 3;
             });
 
-            doc.save(`Bitacora_${folio.replace(/[\\/]/g, '-')}.pdf`);
+            const nombreArchivo = `Bitacora_${folio.replace(/[\\/]/g, '-')}.pdf`;
+            if (typeof window.apptolvaEsDispositivoIOS === 'function' && window.apptolvaEsDispositivoIOS()) {
+                window.__apptolvaUltimoPdfBitacora = { doc, blob: doc.output('blob'), nombreArchivo };
+                abrirModalPdfBitacora(nombreArchivo);
+            } else if (typeof window.apptolvaCompartirODescargarPdf === 'function') {
+                await window.apptolvaCompartirODescargarPdf(doc, nombreArchivo);
+            } else {
+                doc.save(nombreArchivo);
+            }
             return true;
         };
 
@@ -2313,7 +2408,9 @@
         } from "./js/firebase-sdk.js?v=177";
         import { getAuth, onAuthStateChanged } from "./js/firebase-sdk.js?v=177";
         import { iniciarSincronizacionOperadores } from "./js/sincronizarOperadores.js";
-        import { crearFirestoreResiliente, inicializarProteccionIOS } from "./js/iosCompat.js";
+        import { compartirODescargarPdf, crearFirestoreResiliente, esDispositivoIOS, inicializarProteccionIOS } from "./js/iosCompat.js";
+        window.apptolvaEsDispositivoIOS = esDispositivoIOS;
+        window.apptolvaCompartirODescargarPdf = compartirODescargarPdf;
         import { crearObservadorFolio } from "./js/observadorFolio.js";
         import { actualizarLicenciaPerfilCache, esFechaIsoValida, evaluarFechaVigencia, extraerNumeroEmpleado, leerPerfil, normalizarLicencia, validarEspacio } from "./js/controlSesion.js";
       

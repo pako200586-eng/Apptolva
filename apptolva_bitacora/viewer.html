@@ -2,11 +2,14 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <script src="./js/firebase-config.js"></script>
     <script src="./js/firebase-config-runtime.js"></script>
     <meta name="theme-color" content="#F28B00">
     <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="AppTolva">
     <meta name="application-name" content="AppTolva">
     <title>AppTolva | Vista PDF</title>
     <link rel="manifest" href="manifest.json">
@@ -15,16 +18,21 @@
     <script src="./js/jspdf.min.js"></script>
     <script src="./js/checklistPdf.js"></script>
     <script type="module">
-        import { inicializarProteccionIOS } from "./js/iosCompat.js";
+        import { compartirODescargarPdf, esDispositivoIOS, inicializarProteccionIOS } from "./js/iosCompat.js";
+        window.apptolvaEsDispositivoIOS = esDispositivoIOS;
+        window.apptolvaCompartirODescargarPdf = compartirODescargarPdf;
         inicializarProteccionIOS({ mostrarBannerInstalacion: false, registrarSW: true });
     </script>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f3f4f6; min-height: 100vh; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f3f4f6; min-height: 100vh; min-height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }
+        @supports (-webkit-touch-callout: none) {
+            input, select, textarea { font-size: 16px !important; }
+        }
         header {
             background: linear-gradient(135deg, #d97000, #F28B00);
             color: #fff;
-            padding: 14px 16px;
+            padding: calc(14px + env(safe-area-inset-top)) 16px 14px;
             display: flex;
             align-items: center;
             gap: 12px;
@@ -72,6 +80,7 @@
             display: none;
             width: 100%;
             height: calc(100vh - 160px);
+            height: calc(100dvh - 160px);
             border: none;
             border-top: 2px solid #F28B00;
         }
@@ -112,6 +121,7 @@
     <script>
         const OCHO_HORAS_MS = 8 * 60 * 60 * 1000;
         let pdfDoc = null;
+        let pdfBlob = null;
 
         function setStatus(title, msg, isError) {
             document.getElementById('spinner').style.display = isError ? 'none' : 'block';
@@ -555,11 +565,18 @@
         }
 
         function descargarPDF() {
-            if (!pdfDoc) return;
-            const folio = pdfDoc._bitacoraFolio || "PDF";
-            const prefijo = { checklist: 'Checklist', bitacora: 'Bitacora', emergencia: 'Emergencia' }[pdfDoc._docTipo];
+            if (!pdfDoc && !pdfBlob) return;
+            const folio = pdfDoc?._bitacoraFolio || "PDF";
+            const prefijo = { checklist: 'Checklist', bitacora: 'Bitacora', emergencia: 'Emergencia' }[pdfDoc?._docTipo];
             if (!prefijo) { showError('Tipo de reporte no compatible para descargar.'); return; }
-            pdfDoc.save(`${prefijo}_${folio.replace(/[\\/]/g, '-')}.pdf`);
+            const nombreArchivo = `${prefijo}_${folio.replace(/[\\/]/g, '-')}.pdf`;
+            if (typeof window.apptolvaCompartirODescargarPdf === 'function') {
+                window.apptolvaCompartirODescargarPdf(pdfBlob || pdfDoc, nombreArchivo).catch(() => {
+                    pdfDoc?.save?.(nombreArchivo);
+                });
+            } else {
+                pdfDoc?.save?.(nombreArchivo);
+            }
         }
 
         async function obtenerReporteFirestore(id) {
@@ -671,10 +688,17 @@
                 pdfDoc = await generarPDF(data);
                 if (!pdfDoc) return;
                 pdfDoc._bitacoraFolio = data.folio || "PDF";
+                pdfBlob = pdfDoc.output('blob');
+                document.getElementById('viewer-info').style.display = 'block';
+
+                const esIOS = typeof window.apptolvaEsDispositivoIOS === 'function' && window.apptolvaEsDispositivoIOS();
+                if (esIOS) {
+                    mostrarVistaPdfIOS();
+                    return;
+                }
 
                 const pdfDataUri = pdfDoc.output('datauristring');
                 document.getElementById('status-box').style.display = 'none';
-                document.getElementById('viewer-info').style.display = 'block';
 
                 const frame = document.getElementById('pdf-frame');
                 frame.src = pdfDataUri;
@@ -685,6 +709,18 @@
                 console.error('No se pudo cargar el reporte:', err);
                 showError("No se pudo cargar el reporte: " + err.message);
             }
+        }
+
+        function mostrarVistaPdfIOS() {
+            document.getElementById('status-box').style.display = 'block';
+            document.getElementById('spinner').style.display = 'none';
+            document.getElementById('status-title').textContent = '✅ Documento Oficial Listo';
+            document.getElementById('status-title').style.color = '#16a34a';
+            document.getElementById('status-msg').textContent = 'Toca el botón para abrir, guardar o compartir el PDF oficial en tu iPhone.';
+            const btn = document.getElementById('download-btn');
+            btn.textContent = '📄 Abrir / Compartir PDF';
+            btn.style.display = 'block';
+            document.getElementById('pdf-frame').style.display = 'none';
         }
 
         function showDownloadFallback() {

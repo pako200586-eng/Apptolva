@@ -2,17 +2,28 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <script src="./js/firebase-config.js"></script>
     <script src="./js/firebase-config-runtime.js"></script>
     <meta name="theme-color" content="#ea580c">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="AppTolva">
+    <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
     <title>Evaluaciones | AppTolva</title>
     <script src="./js/tailwindcss.js"></script>
     <script src="./js/jspdf.min.js"></script>
     <link rel="stylesheet" href="./css/fontawesome.min.css">
     <style>
         :root { color-scheme: light; }
-        body { font-family: ui-sans-serif, system-ui, sans-serif; background-color: #f8fafc; }
+        body { font-family: ui-sans-serif, system-ui, sans-serif; background-color: #f8fafc; min-height: 100vh; min-height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }
+        header.sticky { padding-top: calc(1rem + env(safe-area-inset-top)); }
+        #save-indicator { bottom: calc(0.625rem + env(safe-area-inset-bottom)); }
+        @supports (-webkit-touch-callout: none) {
+            input, select, textarea { font-size: 16px !important; }
+        }
         .eval-rad { transition: 0.15s; }
         .eval-si { background-color: #16a34a; color: #fff; border-color: #16a34a; }
         .eval-no { background-color: #dc2626; color: #fff; border-color: #dc2626; }
@@ -100,6 +111,16 @@
         </button>
     </header>
     <div id="save-indicator" class="fixed bottom-2.5 right-2.5 bg-black/70 text-white px-3 py-1 rounded-full text-xs" style="display:none"><i class="fas fa-save mr-1"></i> Guardado</div>
+    <div id="evalPdfBanner" class="hidden fixed inset-x-3 bottom-3 z-[70] bg-slate-900 text-white p-3.5 rounded-2xl shadow-2xl border border-orange-400 flex items-center justify-between gap-3" style="bottom: calc(0.75rem + env(safe-area-inset-bottom));">
+        <div class="min-w-0">
+            <p class="text-xs font-black text-orange-300">PDF oficial generado</p>
+            <p id="evalPdfNombre" class="text-[11px] text-slate-300 truncate"></p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+            <button type="button" id="btnEvalCompartirPdf" class="bg-orange-600 hover:bg-orange-700 text-white text-xs font-black px-3 py-2 rounded-xl active:scale-95 transition">📄 Abrir / Compartir PDF</button>
+            <button type="button" onclick="document.getElementById('evalPdfBanner').classList.add('hidden')" class="bg-slate-700 text-slate-200 text-xs font-bold px-2.5 py-2 rounded-xl" aria-label="Cerrar aviso PDF">✕</button>
+        </div>
+    </div>
     <div id="evaluationApp" class="hidden">
     <main id="view-eval" class="p-4 max-w-2xl mx-auto">
         <!-- PANTALLA DE SELECCIÓN -->
@@ -165,7 +186,7 @@
             browserLocalPersistence
         } from "./js/firebase-sdk.js?v=177";
         import { doc, getDoc, getFirestore, initializeFirestore, memoryLocalCache, setDoc } from "./js/firebase-sdk.js?v=177";
-        import { crearFirestoreResiliente, inicializarProteccionIOS } from "./js/iosCompat.js";
+        import { compartirODescargarPdf, crearFirestoreResiliente, esDispositivoIOS, inicializarProteccionIOS } from "./js/iosCompat.js";
         import { validarEntrada } from "./js/controlSesion.js";
         import {
             CONDICIONES_HUMEDAD,
@@ -1238,8 +1259,25 @@
             pdf.text(`Documento oficial generado por AppTolva · Folio ${quitarAcentosPDF(folioDoc)}`, pageW / 2, 288, { align: "center" });
 
             const nombre = limpiarNombreArchivo(`${cfg.titulo}_${operadorRaw || "Operador"}`);
-            pdf.save(`${nombre}.pdf`);
+            const nombreArchivo = `${nombre}.pdf`;
+            if (esDispositivoIOS()) {
+                window.__apptolvaUltimoPdfEval = { blob: pdf.output("blob"), doc: pdf, nombreArchivo };
+                const banner = document.getElementById("evalPdfBanner");
+                const lbl = document.getElementById("evalPdfNombre");
+                if (lbl) lbl.textContent = nombreArchivo;
+                if (banner) banner.classList.remove("hidden");
+            } else {
+                await compartirODescargarPdf(pdf, nombreArchivo);
+            }
         }
+
+        document.getElementById("btnEvalCompartirPdf")?.addEventListener("click", () => {
+            const actual = window.__apptolvaUltimoPdfEval;
+            if (!actual) return;
+            compartirODescargarPdf(actual.blob || actual.doc, actual.nombreArchivo).catch(() => {
+                actual.doc?.save?.(actual.nombreArchivo);
+            });
+        });
 
         function abrirGuiaMaster() {
             const dialog = document.getElementById("guiaMasterDialog");
