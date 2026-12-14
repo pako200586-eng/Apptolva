@@ -14,12 +14,9 @@
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
     <script src="./js/jspdf.min.js"></script>
     <script src="./js/checklistPdf.js"></script>
-    <script>
-        if ('serviceWorker' in navigator) {
-            window.addEventListener('load', () => {
-                navigator.serviceWorker.register('./sw.js').catch(() => {});
-            });
-        }
+    <script type="module">
+        import { inicializarProteccionIOS } from "./js/iosCompat.js";
+        inicializarProteccionIOS({ mostrarBannerInstalacion: false, registrarSW: true });
     </script>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -566,18 +563,28 @@
         }
 
         async function obtenerReporteFirestore(id) {
-            const firebaseSdk = await import("./js/firebase-sdk.js");
+            const firebaseSdk = await import("./js/firebase-sdk.js?v=177");
+            const { crearFirestoreResiliente } = await import("./js/iosCompat.js");
             const { getFirebaseConfig, initializeApp } = firebaseSdk;
             const { getAuth, signInAnonymously } = firebaseSdk;
-            const { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc } = firebaseSdk;
+            const {
+                initializeFirestore, getFirestore, persistentLocalCache,
+                persistentSingleTabManager, persistentMultipleTabManager, memoryLocalCache,
+                doc, getDoc
+            } = firebaseSdk;
             const firebaseConfig = getFirebaseConfig();
             const app = initializeApp(firebaseConfig);
             const auth = getAuth(app);
             await auth.authStateReady();
             if (!auth.currentUser) await signInAnonymously(auth);
 
-            const db = initializeFirestore(app, {
-                localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+            const db = crearFirestoreResiliente(app, {
+                initializeFirestore,
+                getFirestore,
+                persistentLocalCache,
+                persistentSingleTabManager,
+                persistentMultipleTabManager,
+                memoryLocalCache
             });
             const rawBackup = localStorage.getItem(`apptolva_pending_firestore_backup_${id}`);
             if (rawBackup) {

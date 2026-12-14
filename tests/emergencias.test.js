@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { crearFirestoreResiliente, esperarConTimeout } from '../apptolva_bitacora/js/iosCompat.js';
 
 const source = readFileSync(new URL('../apptolva_bitacora/js/emergencias.js', import.meta.url), 'utf8')
   .replace(/^import\s*\{[\s\S]*?\}\s*from\s*['"][^'"]+['"];\s*/gm, '');
@@ -11,7 +12,7 @@ const etiquetasContext = vm.createContext({ window: {} });
 vm.runInContext(readFileSync(new URL('../apptolva_bitacora/js/etiquetasOT.js', import.meta.url), 'utf8'), etiquetasContext);
 const etiquetasOT = etiquetasContext.window.etiquetasOT;
 
-function entorno({ user = { uid: 'operador', email: 'op@example.test' }, foto = null, storage = {}, errorRespaldo = false } = {}) {
+function entorno({ user = { uid: 'operador', email: 'op@example.test' }, foto = null, storage = {}, errorRespaldo = false, onLine = false, timeoutMs = 20 } = {}) {
   const elementos = Object.fromEntries([
     'btnRegistrarEmergencia', 'fallaSaveStatus', 'fallaOperador', 'fallaUnidad', 'fallaDesc',
     'fallaTolva1', 'fallaDolly', 'fallaTolva2', 'fallaKm',
@@ -33,9 +34,14 @@ function entorno({ user = { uid: 'operador', email: 'op@example.test' }, foto = 
   };
   const context = vm.createContext({
     window, Blob, console: { error() {}, warn() {} }, document: { getElementById: (id) => elementos[id] },
+    navigator: { onLine },
+    __APPTOLVA_SYNC_TIMEOUT_MS__: timeoutMs,
     localStorage: { getItem: (key) => storage[key] || null }, sessionStorage: { getItem: () => null },
     getFirebaseConfig: () => ({ projectId: 'demo' }), initializeApp: () => ({}), getAuth: () => auth,
-    initializeFirestore: () => ({}), persistentLocalCache: () => ({}), persistentMultipleTabManager: () => ({}),
+    initializeFirestore: () => ({}), getFirestore: () => ({}),
+    persistentLocalCache: () => ({}), persistentSingleTabManager: () => ({}),
+    persistentMultipleTabManager: () => ({}), memoryLocalCache: () => ({}),
+    crearFirestoreResiliente, esperarConTimeout, inicializarProteccionIOS: () => {},
     onAuthStateChanged: (_, callback) => callback(user),
     collection: () => ({}), doc: (...args) => ({ id: args.length === 1 ? 'unico' : args[2] }),
     query: (_, ...filtros) => ({ filtros }), where: (...args) => args,
@@ -74,7 +80,7 @@ test('registra una sola foto y muestra pendiente hasta la confirmación real', a
   env.elementos.fallaTolva2.value = ' t-2 ';
   env.elementos.fallaKm.value = ' 123456 ';
   const registro = env.window.registrarEmergenciaEnSistema();
-  assert.equal(env.avisos.length, 1);
+  assert.equal(env.avisos.length, 0);
   assert.equal(env.escritos.length, 1);
   assert.deepEqual(env.callbacks[0].ref.filtros.map((f) => [...f]), [
     ['owner_uid', '==', 'operador'], ['id', '==', 'unico']
@@ -95,6 +101,7 @@ test('registra una sola foto y muestra pendiente hasta la confirmación real', a
   assert.equal(env.respaldos.size, 1);
   env.callbacks[0].next(instantanea({ hasPendingWrites: true, fromCache: true }));
   await registro;
+  assert.equal(env.avisos.length, 1);
   assert.match(env.elementos.fallaSaveStatus.textContent, /pendiente/);
   assert.equal(env.elementos.fallaUnidad.value, '');
   assert.equal(env.elementos.fallaTolva1.value, '');
@@ -112,6 +119,34 @@ test('registra una sola foto y muestra pendiente hasta la confirmación real', a
   assert.deepEqual(Object.keys(env.escritos[1]), ['synced_at']);
   assert.equal(typeof env.escritos[1].synced_at, 'string');
   assert.ok(env.escritos[1].synced_at.length <= 40);
+});
+
+test('con red activa espera confirmación de setDoc antes de habilitar WhatsApp y no abre popups automáticos', async () => {
+  const env = entorno({ onLine: true, timeoutMs: 25 });
+  const registro = env.window.registrarEmergenciaEnSistema();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(env.avisos.length, 0);
+  assert.match(env.elementos.fallaSaveStatus.textContent, /Enviando al panel/);
+  env.confirmar();
+  await registro;
+  assert.equal(env.respaldos.size, 0);
+  assert.equal(env.avisos.length, 1);
+  assert.match(env.elementos.fallaSaveStatus.textContent, /confirmada en el panel/);
+});
+
+test('con red lenta que excede el timeout degrada a pendiente, conserva respaldo y confirma al llegar respuesta', async () => {
+  const env = entorno({ onLine: true, timeoutMs: 15 });
+  const registro = env.window.registrarEmergenciaEnSistema();
+  await new Promise((resolve) => setImmediate(resolve));
+  env.callbacks[0].next(instantanea({ hasPendingWrites: true, fromCache: true }));
+  await registro;
+  assert.equal(env.respaldos.size, 1);
+  assert.equal(env.avisos.length, 1);
+  assert.match(env.elementos.fallaSaveStatus.textContent, /pendiente de sincronización/);
+  env.confirmar();
+  env.callbacks[0].next(instantanea({ hasPendingWrites: false, fromCache: false }));
+  assert.equal(env.respaldos.size, 0);
+  assert.match(env.elementos.fallaSaveStatus.textContent, /confirmada por el servidor/);
 });
 
 test('autocompleta desde las claves anteriores o el perfil vinculado', () => {
@@ -158,15 +193,16 @@ test('si falla el respaldo aún abre WhatsApp e informa el error de registro', a
   assert.match(env.elementos.fallaSaveStatus.textContent, /Sin espacio/);
 });
 
-test('WhatsApp conserva contacto, mensaje y enlace alternativo si falla la apertura', () => {
+test('WhatsApp conserva contacto, mensaje y enlace directo sin disparar window.open automático', () => {
   const elementos = {
     fallaContact: { value: '5211234567890' },
     fallaWhatsappEnlace: { classList: { remove: (name) => { elementos.fallaWhatsappEnlace.visible = name === 'hidden'; } } },
     fallaWhatsappInfo: { classList: { remove: (name) => { elementos.fallaWhatsappInfo.visible = name === 'hidden'; } } }
   };
+  let popupsIntentados = 0;
   const context = vm.createContext({
     document: { getElementById: (id) => elementos[id] },
-    window: { open: () => { throw new Error('Bloqueado'); } },
+    window: { open: () => { popupsIntentados++; } },
     console: { error() {} },
     encodeURIComponent
   });
@@ -175,6 +211,7 @@ test('WhatsApp conserva contacto, mensaje y enlace alternativo si falla la apert
   vm.runInContext(emergencia.slice(inicio, fin), context);
   context.abrirWhatsappFalla({ unidad: '13817', descripcion: 'Falla', gps: { lat: 0, lng: 0, accuracy: 125 } });
   const url = new URL(elementos.fallaWhatsappEnlace.href);
+  assert.equal(popupsIntentados, 0);
   assert.equal(url.pathname, '/5211234567890');
   assert.match(url.searchParams.get('text'), /Unidad: 13817/);
   assert.match(url.searchParams.get('text'), /q=0,0/);
@@ -492,7 +529,7 @@ test('la escucha actualiza emergencias, respeta la sesión y cancela el listener
 
 test('sw.js y evaluaciones.html eliminan residuos de migración y conservan Web Push NOM-087', () => {
   const worker = readFileSync(new URL('../apptolva_bitacora/sw.js', import.meta.url), 'utf8');
-  assert.match(worker, /const CACHE_VERSION = "v176";/);
+  assert.match(worker, /const CACHE_VERSION = "v177";/);
   assert.doesNotMatch(worker, /\/api\/store-bitacora/);
   assert.doesNotMatch(worker, /\/api\/admin-reports/);
   assert.doesNotMatch(worker, /GAS_DOPOST_URL/);

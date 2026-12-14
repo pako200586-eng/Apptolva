@@ -26,17 +26,6 @@
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png">
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-    <script>
-        if ('serviceWorker' in navigator) {
-            window.addEventListener('load', function() {
-                navigator.serviceWorker.register('./sw.js').then(function(registration) {
-                    console.log('ServiceWorker registration successful with scope: ', registration.scope);
-                }, function(err) {
-                    console.log('ServiceWorker registration failed: ', err);
-                });
-            });
-        }
-    </script>
     
     <script src="./js/tailwindcss.js"></script>
     <script>tailwind.config = { darkMode: 'selector' };</script>
@@ -659,6 +648,39 @@
         </div>
     </div>
 
+    <!-- MODAL DE CONFIRMACIÓN Y PDF DEL CHECKLIST -->
+    <div id="checklistConfirmModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-[85] p-4" role="dialog" aria-modal="true" aria-labelledby="checklistConfirmTitle">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col border border-gray-200 dark:border-slate-700">
+            <div class="bg-gray-50 dark:bg-slate-800 px-4 py-3 border-b border-gray-200 dark:border-slate-700 flex items-center gap-3">
+                <div id="checklistConfirmIconWrap" class="w-10 h-10 rounded-full bg-green-100 text-green-700 flex items-center justify-center shrink-0">
+                    <i id="checklistConfirmIcon" class="fas fa-check-circle text-lg"></i>
+                </div>
+                <div class="min-w-0">
+                    <h3 class="font-black text-gray-800 dark:text-slate-100 text-sm" id="checklistConfirmTitle">Check List Respaldado</h3>
+                    <p id="checklistConfirmFolio" class="text-xs font-mono font-bold text-orange-600 dark:text-orange-400"></p>
+                </div>
+            </div>
+            <div class="p-4 space-y-3">
+                <div id="checklistConfirmStatus" class="rounded-xl p-3 text-xs font-bold border"></div>
+                <p class="text-[11px] text-gray-500 dark:text-slate-400">
+                    Tus respuestas y firmas permanecen seguras hasta que inicies un nuevo Check List o vuelvas al menú.
+                </p>
+                <button type="button" id="btnChecklistDescargarPdf" class="w-full bg-orange-600 hover:bg-orange-700 text-white font-black py-3.5 px-4 rounded-xl shadow-lg flex items-center justify-center gap-2 active:scale-95 transition text-sm">
+                    <i class="fas fa-file-pdf"></i> Descargar / Compartir PDF
+                </button>
+                <p id="checklistPdfFeedback" class="hidden text-center text-[11px] font-bold text-green-700 dark:text-green-400"></p>
+            </div>
+            <div class="p-3 bg-gray-50 dark:bg-slate-800 border-t border-gray-200 dark:border-slate-700 grid grid-cols-2 gap-2">
+                <button type="button" id="btnChecklistNuevo" class="px-3 py-2.5 text-xs font-bold text-white bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 rounded-xl active:scale-95 transition">
+                    Iniciar nuevo Check List
+                </button>
+                <button type="button" id="btnChecklistMenu" class="px-3 py-2.5 text-xs font-bold text-gray-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-gray-300 dark:border-slate-600 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-xl active:scale-95 transition">
+                    Cerrar y volver al menú
+                </button>
+            </div>
+        </div>
+    </div>
+
     <!-- ASISTENTE IA -->
     <main id="view-ia" class="section-content p-4 max-w-lg mx-auto">
         <div class="flex flex-col h-[75vh] bg-white rounded-xl shadow border border-gray-300 overflow-hidden">
@@ -696,6 +718,7 @@
         const CHECKLIST_BITACORA_KEY = 'nom087_checklist_compartido';
         const FIRESTORE_PENDING_REPORT_ID_KEY = 'apptolva_pending_firestore_report_id';
         const FIRESTORE_PENDING_REPORT_DRAFT_KEY = 'apptolva_pending_firestore_report_draft';
+        const CHECKLIST_ULTIMO_ENVIADO_KEY = 'apptolva_checklist_ultimo_enviado';
 
         // Candado global para evitar que pagehide o visibilitychange re-escriban el borrador al limpiar
         let ignorarAutoGuardado = false;
@@ -736,6 +759,7 @@
         document.addEventListener('DOMContentLoaded', function() {
             try {
                 initModalCanvasEvents();
+                limpiarBorradorSiYaFueEnviado();
                 actualizarFirmasUI();
                 inicializarDelegacionChecklist();
                 actualizarAlturasSticky();
@@ -879,6 +903,7 @@
             localStorage.removeItem(STORAGE_KEY);
             localStorage.removeItem(FIRESTORE_PENDING_REPORT_ID_KEY);
             localStorage.removeItem(FIRESTORE_PENDING_REPORT_DRAFT_KEY);
+            localStorage.removeItem(CHECKLIST_ULTIMO_ENVIADO_KEY);
 
             // 5. Ocultar aviso de borrador pendiente y restaurar pestaña/modalidad por defecto
             const notice = document.getElementById('draft-notice');
@@ -894,8 +919,24 @@
             }
         }
 
+        function limpiarBorradorSiYaFueEnviado() {
+            try {
+                if (!localStorage.getItem(CHECKLIST_ULTIMO_ENVIADO_KEY)) return false;
+            } catch (e) {
+                return false;
+            }
+            limpiarEstadoChecklistPorCompleto();
+            ignorarAutoGuardado = false;
+            return true;
+        }
+
         function cargarDatosGuardados() {
             try {
+                if (limpiarBorradorSiYaFueEnviado()) {
+                    renderRevList();
+                    actualizarLabelOp();
+                    return;
+                }
                 const saved = localStorage.getItem(STORAGE_KEY);
                 if (saved) {
                     const data = JSON.parse(saved);
@@ -1855,9 +1896,10 @@
             const originalText = btn.innerHTML;
             
             btn.disabled = true;
-            btn.textContent = 'Enviando reporte, no cierre la pantalla...';
+            btn.textContent = 'Enviando al panel, no bloquees el teléfono...';
             btn.classList.add('opacity-75');
             msg.classList.remove('hidden');
+            msg.innerText = '📡 Enviando al panel, no bloquees el teléfono...';
 
             try {
                 let folio = "PENDIENTE";
@@ -1865,7 +1907,7 @@
                     try {
                         const nuevoNumero = await window.reservarFolioCloud();
                         folio = "F-" + nuevoNumero;
-                        msg.innerText = `✅ Folio ${folio} asignado. Generando PDF...`;
+                        msg.innerText = `✅ Folio ${folio} asignado. Enviando al panel, no bloquees el teléfono...`;
                     } catch(e) { 
                         folio = "ERR-" + Math.floor(Date.now() / 1000).toString().slice(-6);
                     }
@@ -1889,7 +1931,6 @@
                 const dolly = document.getElementById('revDolly').value || 'S/N';
                 revResults = filtrarResultadosChecklist(revResults);
 
-                // --- GENERACIÓN DEL PDF OFICIAL ---
                 const km = document.getElementById('revKm').value || '-';
                 const origen = document.getElementById('revOrigen').value || '-';
                 const destino = document.getElementById('revDestino').value || '-';
@@ -1897,19 +1938,6 @@
                 const vigenciaLicenciaOperador = String(document.getElementById('revVigenciaLicencia')?.value || '').trim();
                 const fecha = new Date().toLocaleDateString('es-MX');
                 const hora = new Date().toLocaleTimeString('es-MX');
-
-                let logoUrl = null;
-                try {
-                    const logoResp = await fetch('./img/logo-bachoco.jpg');
-                    if (logoResp.ok) {
-                        logoUrl = await new Promise((res, rej) => {
-                            const fr = new FileReader();
-                            fr.onload = () => res(fr.result);
-                            fr.onerror = rej;
-                            logoResp.blob().then(b => fr.readAsDataURL(b), rej);
-                        });
-                    }
-                } catch (e) { /* el PDF se genera sin logo si no está disponible */ }
 
                 const seccionesFull = [
                     {id: 'tracto', titulo: 'TRACTO CAMIÓN'},
@@ -1940,39 +1968,6 @@
                         items: cat.i.map((item) => ({ item, estado: revResults[sec.id + '-' + item] || '' }))
                     }))
                 }));
-
-                const doc = window.generarPdfChecklist({
-                    folio,
-                    modalidad: modalidadActual,
-                    unitId: u,
-                    driverName: opNombre,
-                    nombre: opNombre,
-                    employeeNumber: numeroEmpleado,
-                    licencia: licenciaOperador,
-                    license: licenciaOperador,
-                    vigenciaLicencia: vigenciaLicenciaOperador,
-                    licenseExp: vigenciaLicenciaOperador,
-                    fecha,
-                    hora,
-                    km,
-                    origen,
-                    destino,
-                    tolva1: t1,
-                    tolva2: t2,
-                    dolly,
-                    operador2: nombreOp2,
-                    supervisor: nombreSup,
-                    firmaOp: firmaOpImg,
-                    firmaOp2: firmaOp2Img,
-                    firmaSup: firmaSupImg,
-                    checklistData
-                }, { logoUrl });
-
-                doc.save('REPORTE_' + u + '_' + opNombre + '.pdf');
-
-                // Enviar a Firestore
-                msg.classList.remove('hidden');
-                msg.innerText = '📡 Guardando reporte en Firebase...';
 
                 const checklistArr = Object.entries(revResults).map(([item, estado]) => ({ item, estado }));
                 const fallasDetectadas = Object.keys(revResults).filter((k) => revResults[k] === 'MAL');
@@ -2040,47 +2035,103 @@
                     priority: fallasDetectadas.length ? "alta" : "baja"
                 };
 
-                if (typeof window.guardarReporteEnFirestore === 'function') {
-                    let reporteId = localStorage.getItem(FIRESTORE_PENDING_REPORT_ID_KEY);
-                    if (!reporteId) {
-                        reporteId = crypto.randomUUID().replace(/-/g, "");
-                        localStorage.setItem(FIRESTORE_PENDING_REPORT_ID_KEY, reporteId);
-                        localStorage.setItem(FIRESTORE_PENDING_REPORT_DRAFT_KEY, localStorage.getItem(STORAGE_KEY) || "");
-                    }
-                    const resFirestore = await window.guardarReporteEnFirestore(reportePayload, reporteId);
-
-                    if (typeof window.guardarLicenciaOperadorSiNueva === 'function') {
-                        window.guardarLicenciaOperadorSiNueva({
-                            licencia: licenciaOperador,
-                            vigenciaLicencia: vigenciaLicenciaOperador
-                        });
-                    }
-
-                    try {
-                        guardarDatosChecklistParaBitacora(reportePayload);
-                    } catch (error) {
-                        console.error("No se pudieron conservar los datos para la bitácora:", error);
-                        alert("El reporte se guardó, pero no se pudieron conservar sus datos para la bitácora. El checklist permanece abierto; anota los datos antes de limpiarlo.");
-                        restaurarBoton(btn, originalText, msg);
-                        return;
-                    }
-
-                    // Limpieza inmediata en memoria, DOM y localStorage sin recargar ni perder sesión
-                    limpiarEstadoChecklistPorCompleto();
-                    restaurarBoton(btn, originalText, msg);
-                    setTimeout(() => { ignorarAutoGuardado = false; }, 300);
-
-                    if (resFirestore.status === 'pending') {
-                        alert("📴 El reporte (Folio: " + folio + ") quedó guardado en el dispositivo y se sincronizará automáticamente con Firebase al recuperar conexión.\n\nEl formulario ya quedó limpio para una nueva revisión.");
-                        nav('menu');
-                        return;
-                    }
-                } else {
+                if (typeof window.guardarReporteEnFirestore !== 'function') {
                     throw new Error('El módulo de guardado en Firebase no está inicializado.');
                 }
 
-                alert("✅ REPORTE GUARDADO EN FIREBASE\n\nFolio: " + folio + "\n\nEl reporte está disponible en el panel y el formulario ya quedó limpio para un nuevo Check List.");
-                nav('menu');
+                // 1. Respaldar en localStorage y enviar a Firestore primero (sin interrumpir el envío con descargas)
+                msg.classList.remove('hidden');
+                msg.innerText = '📡 Enviando al panel, no bloquees el teléfono...';
+
+                let reporteId = localStorage.getItem(FIRESTORE_PENDING_REPORT_ID_KEY);
+                if (!reporteId) {
+                    reporteId = crypto.randomUUID().replace(/-/g, "");
+                    localStorage.setItem(FIRESTORE_PENDING_REPORT_ID_KEY, reporteId);
+                    localStorage.setItem(FIRESTORE_PENDING_REPORT_DRAFT_KEY, localStorage.getItem(STORAGE_KEY) || "");
+                }
+                const resFirestore = await window.guardarReporteEnFirestore(reportePayload, reporteId);
+
+                ignorarAutoGuardado = true;
+                try {
+                    localStorage.setItem(CHECKLIST_ULTIMO_ENVIADO_KEY, JSON.stringify({
+                        reportId: reporteId,
+                        folio: folio,
+                        status: resFirestore.status,
+                        sentAt: new Date().toISOString()
+                    }));
+                } catch (e) { /* cuota llena no bloquea confirmación */ }
+
+                if (typeof window.guardarLicenciaOperadorSiNueva === 'function') {
+                    window.guardarLicenciaOperadorSiNueva({
+                        licencia: licenciaOperador,
+                        vigenciaLicencia: vigenciaLicenciaOperador
+                    });
+                }
+
+                try {
+                    guardarDatosChecklistParaBitacora(reportePayload);
+                } catch (error) {
+                    console.error("No se pudieron conservar los datos para la bitácora:", error);
+                    alert("El reporte se guardó, pero no se pudieron conservar sus datos para la bitácora. El checklist permanece abierto; anota los datos antes de limpiarlo.");
+                    restaurarBoton(btn, originalText, msg);
+                    return;
+                }
+
+                // 2. Construir PDF en memoria para descarga/compartir bajo tap explícito del operador
+                let logoUrl = null;
+                try {
+                    const logoResp = await fetch('./img/logo-bachoco.jpg');
+                    if (logoResp.ok) {
+                        logoUrl = await new Promise((res, rej) => {
+                            const fr = new FileReader();
+                            fr.onload = () => res(fr.result);
+                            fr.onerror = rej;
+                            logoResp.blob().then(b => fr.readAsDataURL(b), rej);
+                        });
+                    }
+                } catch (e) { /* el PDF se genera sin logo si no está disponible */ }
+
+                const doc = window.generarPdfChecklist({
+                    folio,
+                    modalidad: modalidadActual,
+                    unitId: u,
+                    driverName: opNombre,
+                    nombre: opNombre,
+                    employeeNumber: numeroEmpleado,
+                    licencia: licenciaOperador,
+                    license: licenciaOperador,
+                    vigenciaLicencia: vigenciaLicenciaOperador,
+                    licenseExp: vigenciaLicenciaOperador,
+                    fecha,
+                    hora,
+                    km,
+                    origen,
+                    destino,
+                    tolva1: t1,
+                    tolva2: t2,
+                    dolly,
+                    operador2: nombreOp2,
+                    supervisor: nombreSup,
+                    firmaOp: firmaOpImg,
+                    firmaOp2: firmaOp2Img,
+                    firmaSup: firmaSupImg,
+                    checklistData
+                }, { logoUrl });
+
+                const pdfBlob = doc.output('blob');
+                const nombreArchivo = 'REPORTE_' + u + '_' + opNombre + '.pdf';
+
+                abrirModalChecklistConfirmado({
+                    doc,
+                    blob: pdfBlob,
+                    nombreArchivo,
+                    reportId: reporteId,
+                    folio,
+                    status: resFirestore.status,
+                    btn,
+                    originalText,
+                    msg
+                });
 
             } catch (error) {
                 console.error(error);
@@ -2088,6 +2139,89 @@
                 restaurarBoton(btn, originalText, msg);
             }
         }
+
+        let checklistConfirmadoActual = null;
+
+        function actualizarEstadoModalChecklist(status, folio) {
+            const modal = document.getElementById('checklistConfirmModal');
+            const title = document.getElementById('checklistConfirmTitle');
+            const folioEl = document.getElementById('checklistConfirmFolio');
+            const statusEl = document.getElementById('checklistConfirmStatus');
+            const iconWrap = document.getElementById('checklistConfirmIconWrap');
+            const icon = document.getElementById('checklistConfirmIcon');
+            if (!modal || !statusEl) return;
+
+            if (folioEl) folioEl.textContent = `Folio: ${folio || 'S/F'}`;
+            if (status === 'synced') {
+                if (title) title.textContent = 'Reporte confirmado en el panel';
+                if (iconWrap) iconWrap.className = 'w-10 h-10 rounded-full bg-green-100 text-green-700 flex items-center justify-center shrink-0';
+                if (icon) icon.className = 'fas fa-check-circle text-lg';
+                statusEl.className = 'rounded-xl p-3 text-xs font-bold border bg-green-50 border-green-200 text-green-800 dark:bg-green-950/60 dark:border-green-800 dark:text-green-200';
+                statusEl.textContent = '✅ Reporte guardado y confirmado en el panel de Firebase.';
+            } else {
+                if (title) title.textContent = 'Reporte guardado en teléfono';
+                if (iconWrap) iconWrap.className = 'w-10 h-10 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0';
+                if (icon) icon.className = 'fas fa-cloud-upload-alt text-lg';
+                statusEl.className = 'rounded-xl p-3 text-xs font-bold border bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-950/60 dark:border-amber-800 dark:text-amber-200';
+                statusEl.textContent = '📴 Guardado en este dispositivo. Mantén la app abierta con señal para confirmar en el panel.';
+            }
+        }
+
+        function abrirModalChecklistConfirmado({ doc, blob, nombreArchivo, reportId, folio, status, btn, originalText, msg }) {
+            checklistConfirmadoActual = { doc, blob, nombreArchivo, reportId, folio, btn, originalText, msg };
+            const feedbackEl = document.getElementById('checklistPdfFeedback');
+            if (feedbackEl) {
+                feedbackEl.textContent = '';
+                feedbackEl.classList.add('hidden');
+            }
+            actualizarEstadoModalChecklist(status, folio);
+            document.getElementById('checklistConfirmModal')?.classList.remove('hidden');
+        }
+
+        function cerrarModalChecklistConfirmado(destino) {
+            const actual = checklistConfirmadoActual;
+            checklistConfirmadoActual = null;
+            document.getElementById('checklistConfirmModal')?.classList.add('hidden');
+            limpiarEstadoChecklistPorCompleto();
+            if (actual?.btn) {
+                restaurarBoton(actual.btn, actual.originalText, actual.msg);
+            }
+            setTimeout(() => { ignorarAutoGuardado = false; }, 300);
+            nav(destino);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        document.getElementById('btnChecklistDescargarPdf')?.addEventListener('click', async () => {
+            const actual = checklistConfirmadoActual;
+            if (!actual?.doc) return;
+            const feedbackEl = document.getElementById('checklistPdfFeedback');
+            try {
+                const esIOS = typeof window.apptolvaEsDispositivoIOS === 'function' && window.apptolvaEsDispositivoIOS();
+                const file = (typeof File === 'function' && actual.blob)
+                    ? new File([actual.blob], actual.nombreArchivo, { type: 'application/pdf' })
+                    : null;
+                if (esIOS && file && navigator.canShare?.({ files: [file] })) {
+                    await navigator.share({ files: [file], title: actual.nombreArchivo });
+                } else {
+                    actual.doc.save(actual.nombreArchivo);
+                }
+                if (feedbackEl) {
+                    feedbackEl.textContent = '✅ PDF listo.';
+                    feedbackEl.classList.remove('hidden');
+                }
+            } catch (err) {
+                if (err?.name === 'AbortError') return;
+                actual.doc.save(actual.nombreArchivo);
+            }
+        });
+
+        document.getElementById('btnChecklistNuevo')?.addEventListener('click', () => {
+            cerrarModalChecklistConfirmado('rev');
+        });
+
+        document.getElementById('btnChecklistMenu')?.addEventListener('click', () => {
+            cerrarModalChecklistConfirmado('menu');
+        });
 
         function restaurarBoton(btn, html, msg) {
             btn.disabled = false;
@@ -2099,6 +2233,9 @@
         window.addEventListener('firestore-report-synced', (event) => {
             const { id } = event.detail || {};
             if (!id) return;
+            if (checklistConfirmadoActual?.reportId === id) {
+                actualizarEstadoModalChecklist('synced', checklistConfirmadoActual.folio);
+            }
             if (localStorage.getItem(FIRESTORE_PENDING_REPORT_ID_KEY) === id) {
                 localStorage.removeItem(FIRESTORE_PENDING_REPORT_ID_KEY);
                 localStorage.removeItem(FIRESTORE_PENDING_REPORT_DRAFT_KEY);
@@ -2305,27 +2442,31 @@
 
     <!-- FIREBASE -->
     <script type="module">
-        import { getFirebaseConfig, initializeApp } from "./js/firebase-sdk.js";
+        import { getFirebaseConfig, initializeApp } from "./js/firebase-sdk.js?v=177";
         import {
             collection,
             doc,
             getDocFromServer,
             getDocs,
             getDocsFromServer,
+            getFirestore,
             initializeFirestore,
+            memoryLocalCache,
             onSnapshot,
             orderBy,
             persistentLocalCache,
             persistentMultipleTabManager,
+            persistentSingleTabManager,
             query,
             runTransaction,
             serverTimestamp,
             setDoc,
             waitForPendingWrites,
             where
-        } from "./js/firebase-sdk.js";
-        import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "./js/firebase-sdk.js";
+        } from "./js/firebase-sdk.js?v=177";
+        import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "./js/firebase-sdk.js?v=177";
         import { iniciarSincronizacionOperadores } from "./js/sincronizarOperadores.js";
+        import { crearFirestoreResiliente, esDispositivoIOS, esperarConTimeout, inicializarProteccionIOS } from "./js/iosCompat.js";
         import { actualizarLicenciaPerfilCache, borrarPerfil, borrarRespaldoReporte, debeSincronizarPerfilOperador, esFechaIsoValida, evaluarFechaVigencia, extraerNumeroEmpleado, guardarPerfil, guardarRespaldoReporte, hayTrabajoAnterior, intervaloHistorial, leerPerfil, listarRespaldosReportes, normalizarLicencia, normalizarUsuarioAcceso, perfilValido, permisosMenu, puedeVerHistorial, registrarEspacio, validarEntrada } from "./js/controlSesion.js";
         import {
             TIEMPO_MINIMO_INSPECCION_SEG,
@@ -2360,15 +2501,22 @@
             window.renderRevList();
         }
        
+        window.apptolvaEsDispositivoIOS = esDispositivoIOS;
         const firebaseConfig = getFirebaseConfig();
 
         if (!firebaseConfig.apiKey || firebaseConfig.apiKey.startsWith("__")) {
+            inicializarProteccionIOS({ mostrarBannerInstalacion: true });
             console.warn("Firebase: API key no configurada.");
             window.reservarFolioCloud = null;
         } else {
             const app = initializeApp(firebaseConfig);
-            const db = initializeFirestore(app, {
-                localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+            const db = crearFirestoreResiliente(app, {
+                initializeFirestore,
+                getFirestore,
+                persistentLocalCache,
+                persistentSingleTabManager,
+                persistentMultipleTabManager,
+                memoryLocalCache
             });
             const auth = getAuth(app);
             iniciarSincronizacionOperadores(app, auth);
@@ -2972,6 +3120,37 @@
                         sincronizarLicenciaOperadorMenu(auth.currentUser, { forzar: false });
                     }
                 }
+                reintentarRespaldosAutomatico();
+            });
+
+            async function reintentarRespaldosAutomatico() {
+                if (!navigator.onLine || !usuarioActivo || auth.currentUser?.uid !== usuarioActivo.uid) return;
+                try {
+                    const pendientes = listarRespaldosReportes(localStorage, projectId, usuarioActivo.uid);
+                    for (const data of pendientes) {
+                        if (!navigator.onLine) break;
+                        if (observersByReportId.has(data.id)) continue;
+                        try {
+                            await escribirReporte(data, usuarioActivo);
+                        } catch (err) {
+                            console.warn('Reintento automático de respaldo pendiente:', data.id, err?.message || err);
+                        }
+                    }
+                } catch (error) {
+                    console.warn('No se pudieron listar respaldos pendientes al despertar:', error?.message || error);
+                }
+            }
+
+            inicializarProteccionIOS({
+                alDespertar: () => {
+                    reintentarRespaldosAutomatico();
+                    if (navigator.onLine && auth.currentUser && !auth.currentUser.isAnonymous) {
+                        const cached = leerPerfil(localStorage, projectId, auth.currentUser.uid);
+                        if (cached && debeSincronizarPerfilOperador(cached)) {
+                            sincronizarLicenciaOperadorMenu(auth.currentUser, { forzar: false });
+                        }
+                    }
+                }
             });
 
             const observersByReportId = new Map();
@@ -3102,10 +3281,22 @@
                         detail: { id, message: error.message }
                     }));
                 }).catch((error) => console.error('No se pudo actualizar el respaldo confirmado:', error));
-                const writeResult = await Promise.race([
-                    writePromise.then(() => "synced"),
-                    writePendingLocally.then(() => "pending")
-                ]);
+                const timeoutSyncMs = typeof globalThis.__APPTOLVA_SYNC_TIMEOUT_MS__ === 'number'
+                    ? globalThis.__APPTOLVA_SYNC_TIMEOUT_MS__
+                    : 7000;
+                const writeResult = navigator.onLine === false
+                    ? await Promise.race([
+                        writePromise.then(() => "synced"),
+                        writePendingLocally.then(() => "pending")
+                    ])
+                    : await esperarConTimeout(
+                        Promise.race([
+                            writePromise.then(() => "synced"),
+                            writePendingLocally.then(() => new Promise(() => {}))
+                        ]),
+                        timeoutSyncMs,
+                        "pending"
+                    );
 
                 if (writeResult === "pending") {
                     return { id, url: `./viewer.html?id=${id}`, status: "pending" };

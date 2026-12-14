@@ -156,15 +156,16 @@
     </dialog>
 
     <script type="module">
-        import { getFirebaseConfig, initializeApp } from "./js/firebase-sdk.js";
+        import { getFirebaseConfig, initializeApp } from "./js/firebase-sdk.js?v=177";
         import {
             getAuth,
             onAuthStateChanged,
             signInWithEmailAndPassword,
             setPersistence,
             browserLocalPersistence
-        } from "./js/firebase-sdk.js";
-        import { doc, getDoc, getFirestore, setDoc } from "./js/firebase-sdk.js";
+        } from "./js/firebase-sdk.js?v=177";
+        import { doc, getDoc, getFirestore, initializeFirestore, memoryLocalCache, setDoc } from "./js/firebase-sdk.js?v=177";
+        import { crearFirestoreResiliente, inicializarProteccionIOS } from "./js/iosCompat.js";
         import { validarEntrada } from "./js/controlSesion.js";
         import {
             CONDICIONES_HUMEDAD,
@@ -189,7 +190,12 @@
         const firebaseConfig = getFirebaseConfig();
         const app = initializeApp(firebaseConfig);
         const auth = getAuth(app);
-        const db = getFirestore(app);
+        const db = crearFirestoreResiliente(app, {
+            initializeFirestore,
+            getFirestore,
+            memoryLocalCache
+        }, { persistencia: false });
+        inicializarProteccionIOS({ mostrarBannerInstalacion: true, registrarSW: true });
         const loginForm = document.getElementById("evalLoginForm");
         const loginButton = document.getElementById("evalLoginButton");
         const emailInput = document.getElementById("evalAccessEmail");

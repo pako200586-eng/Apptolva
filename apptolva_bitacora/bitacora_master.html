@@ -20,14 +20,7 @@
     <script src="./js/qrcode.min.js"></script>
     <script src="./js/catalogoOperadores.js"></script>
 
-    <!-- 2. REGISTRO OFFLINE -->
-    <script>
-        if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('./sw.js')
-                .then(() => console.log('Motor Offline: LISTO'))
-                .catch(err => console.log('Fallo Motor:', err));
-        }
-    </script>
+    <!-- 2. REGISTRO OFFLINE (gestionado por iosCompat.js) -->
 
     <script>
         tailwind.config = {
@@ -1140,7 +1133,30 @@
                 }
 
                 iniciarNuevoPeriodo();
-                sincronizarCierresPendientes();
+                if (navigator.onLine) {
+                    setCloudStatus("syncing");
+                    const offlineBanner = document.getElementById('offlineSyncStatus');
+                    const offlineText = document.getElementById('offlineSyncText');
+                    if (offlineBanner && offlineText) {
+                        offlineBanner.classList.remove('hidden');
+                        offlineText.textContent = "Enviando cierre de turno al panel, no bloquees el teléfono...";
+                    }
+                    let timerId = null;
+                    try {
+                        await Promise.race([
+                            sincronizarCierresPendientes(),
+                            new Promise((resolve) => { timerId = setTimeout(resolve, 8000); })
+                        ]);
+                    } finally {
+                        if (timerId !== null) clearTimeout(timerId);
+                    }
+                    if (leerCierresPendientes().length && offlineBanner && offlineText) {
+                        offlineBanner.classList.remove('hidden');
+                        offlineText.textContent = `${leerCierresPendientes().length} cierre(s) de bitácora guardado(s) en teléfono. Mantén la app abierta con señal para confirmar en el panel.`;
+                    }
+                } else {
+                    sincronizarCierresPendientes();
+                }
                 window.scrollTo({ top: 0, behavior: 'smooth' });
             } finally {
                 turnoEnProceso = false;
@@ -1699,8 +1715,36 @@
             monitorTick();
         }
 
+        function actualizarRelojUI() {
+            const clock = document.getElementById('clockDisplay');
+            if (clock) clock.innerText = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        }
+
+        window.refrescarBitacoraAlDespertar = ({ segundosFuera = 0 } = {}) => {
+            actualizarRelojUI();
+            updateUI();
+            monitorTick();
+            if (!navigator.onLine) {
+                setCloudStatus("offline");
+                return;
+            }
+            if (window.apptolvaRutaActiva) {
+                sincronizarCierresPendientes();
+                const cloudText = document.getElementById('cloudText')?.textContent;
+                if (segundosFuera >= 15 || cloudText !== "Nube lista") {
+                    sincronizarSilencioso();
+                }
+            }
+        };
+
         setInterval(monitorTick, 15000);
-        document.addEventListener('visibilitychange', monitorTick);
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                actualizarRelojUI();
+                updateUI();
+            }
+            monitorTick();
+        });
         ['tripulacion', 'rolCabina'].forEach(id =>
             document.getElementById(id)?.addEventListener('input', monitorTick));
         navigator.serviceWorker?.addEventListener('message', (e) => {
@@ -2251,21 +2295,25 @@
 
     <!-- 3. CONFIGURACIÓN FIREBASE Y FOLIO AUTOMÁTICO -->
     <script type="module">
-        import { getFirebaseConfig, initializeApp } from "./js/firebase-sdk.js";
+        import { getFirebaseConfig, initializeApp } from "./js/firebase-sdk.js?v=177";
         import {
             deleteDoc,
             doc,
             getDocFromServer,
+            getFirestore,
             initializeFirestore,
+            memoryLocalCache,
             onSnapshot,
             persistentLocalCache,
             persistentMultipleTabManager,
+            persistentSingleTabManager,
             runTransaction,
             serverTimestamp,
             setDoc
-        } from "./js/firebase-sdk.js";
-        import { getAuth, onAuthStateChanged } from "./js/firebase-sdk.js";
+        } from "./js/firebase-sdk.js?v=177";
+        import { getAuth, onAuthStateChanged } from "./js/firebase-sdk.js?v=177";
         import { iniciarSincronizacionOperadores } from "./js/sincronizarOperadores.js";
+        import { crearFirestoreResiliente, inicializarProteccionIOS } from "./js/iosCompat.js";
         import { crearObservadorFolio } from "./js/observadorFolio.js";
         import { actualizarLicenciaPerfilCache, esFechaIsoValida, evaluarFechaVigencia, extraerNumeroEmpleado, leerPerfil, normalizarLicencia, validarEspacio } from "./js/controlSesion.js";
       
@@ -2285,14 +2333,23 @@
         };
 
         if (!firebaseConfig.apiKey || firebaseConfig.apiKey.startsWith("__")) {
+            inicializarProteccionIOS({ mostrarBannerInstalacion: true });
             window.location.replace('./index.html');
         } else {
             const app = initializeApp(firebaseConfig);
-            const db = initializeFirestore(app, {
-                localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+            const db = crearFirestoreResiliente(app, {
+                initializeFirestore,
+                getFirestore,
+                persistentLocalCache,
+                persistentSingleTabManager,
+                persistentMultipleTabManager,
+                memoryLocalCache
             });
             const auth = getAuth(app);
             iniciarSincronizacionOperadores(app, auth);
+            inicializarProteccionIOS({
+                alDespertar: (info) => window.refrescarBitacoraAlDespertar?.(info)
+            });
             let uidObservado = null;
             let uidAutorizado = null;
             const estadoFolio = document.getElementById("folioNubeEstado");

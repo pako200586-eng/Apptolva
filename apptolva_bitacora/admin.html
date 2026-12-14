@@ -1285,10 +1285,12 @@
   </div>
 
   <script type="module">
-    import { getFirebaseConfig, initializeApp } from "./js/firebase-sdk.js";
-    import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, getFunctions, httpsCallable } from "./js/firebase-sdk.js";
+    import { getFirebaseConfig, initializeApp } from "./js/firebase-sdk.js?v=177";
+    import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, getFunctions, httpsCallable } from "./js/firebase-sdk.js?v=177";
     import {
       getFirestore,
+      initializeFirestore,
+      memoryLocalCache,
       collection,
       query as fsQuery,
       where as fsWhere,
@@ -1305,7 +1307,7 @@
       updateDoc,
       runTransaction,
       onSnapshot
-    } from "./js/firebase-sdk.js";
+    } from "./js/firebase-sdk.js?v=177";
     import {
       construirPadronLicenciasAdmin,
       evaluarEstadoLicenciaOperador,
@@ -1321,12 +1323,9 @@
     import { CATALOGO_SEMILLA, ESTADOS_EQUIPO, equiposFaltantes, idEquipo, normalizarEconomico, puedeAdministrarCatalogo, validarCatalogo } from "./js/catalogoEquipos.js";
     import * as rankingOperadores from "./js/rankingOperadores.js";
     import { iniciarSincronizacionOperadores } from "./js/sincronizarOperadores.js";
+    import { crearFirestoreResiliente, inicializarProteccionIOS } from "./js/iosCompat.js";
 
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').then((reg) => reg?.update?.()).catch(() => {});
-      });
-    }
+    inicializarProteccionIOS({ mostrarBannerInstalacion: false, registrarSW: true });
 
     const {
       PESOS_INICIALES,
@@ -1348,7 +1347,11 @@
 
     const firebaseApp = initializeApp(firebaseConfig);
     const auth = getAuth(firebaseApp);
-    const db = getFirestore(firebaseApp);
+    const db = crearFirestoreResiliente(firebaseApp, {
+      initializeFirestore,
+      getFirestore,
+      memoryLocalCache
+    }, { persistencia: false });
     iniciarSincronizacionOperadores(firebaseApp, auth);
     const gestionarOperador = httpsCallable(getFunctions(firebaseApp, "us-central1"), "gestionarOperador");
 

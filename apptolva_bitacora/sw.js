@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v176"; // Incremento de versión para forzar actualización
+const CACHE_VERSION = "v177"; // Incremento de versión para forzar actualización y compatibilidad iOS
 const CACHE_NAME = `apptolva-cache-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `apptolva-runtime-${CACHE_VERSION}`;
 
@@ -27,7 +27,8 @@ const OFFLINE_URLS = [
   "./js/themeToggle.js",
   "./js/jspdf.min.js",
   "./js/checklistPdf.js",
-  "./js/firebase-sdk.js",
+  "./js/firebase-sdk.js?v=177",
+  "./js/iosCompat.js",
   "./js/firebase-config.js",
   "./js/firebase-config-runtime.js",
   "./js/controlSesion.js",
@@ -102,25 +103,30 @@ async function cacheStaticRequest(request) {
   return response;
 }
 
-async function networkFirstRequest(request) {
+async function networkFirstRequest(request, timeoutMs = 4500) {
   const url = new URL(request.url);
 
   if (url.origin !== self.location.origin) {
     return fetch(request);
   }
 
+  const cached = await caches.match(request, { ignoreSearch: !url.search });
+  // Solo abortamos por timeout si ya existe respaldo en caché; en primer arranque (sin caché) dejamos terminar en 3G lento.
+  const controller = cached && typeof AbortController === "function" ? new AbortController() : null;
+  const timerId = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
   try {
-    const response = await fetch(request);
+    const response = await fetch(request, controller ? { signal: controller.signal } : undefined);
     if (request.method === "GET" && response && response.ok) {
       const cache = await caches.open(RUNTIME_CACHE);
       cache.put(request, response.clone());
     }
     return response;
   } catch (error) {
-    // Si la red falla, busca en caché ignorando parámetros de búsqueda (?id=...)
-    const cached = await caches.match(request, { ignoreSearch: !url.search });
     if (cached) return cached;
     throw error;
+  } finally {
+    if (timerId !== null) clearTimeout(timerId);
   }
 }
 
@@ -148,8 +154,7 @@ async function offlineNavigationFallback(request) {
 }
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(precacheOfflineUrls());
-  self.skipWaiting();
+  event.waitUntil(precacheOfflineUrls().then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
@@ -160,9 +165,8 @@ self.addEventListener("activate", (event) => {
           .filter((key) => key !== CACHE_NAME && key !== RUNTIME_CACHE)
           .map((key) => caches.delete(key))
       )
-    )
+    ).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener("fetch", (event) => {
@@ -270,8 +274,16 @@ self.addEventListener("push", (event) => {
   event.waitUntil((async () => {
     const estado = await leerEstadoLocal();
     if (!pushVigenteSegunEstadoLocal(estado, datos)) {
-      console.log("Push NOM-087 silenciado: el estado local ya no es CONDUCIENDO o cambió el límite.");
-      return;
+      console.log("Push NOM-087 silenciado localmente: notificación discreta para preservar permiso iOS.");
+      return self.registration.showNotification("Bitácora NOM-087 al día", {
+        body: "Tu estado de conducción ya fue actualizado en este dispositivo.",
+        icon: "./icon-192x192.png",
+        badge: "./favicon-32x32.png",
+        tag: "nom087-sync",
+        renotify: false,
+        silent: true,
+        data: { ts: Date.now(), silenciosa: true }
+      });
     }
     return self.registration.showNotification(titulo, {
       body: String(datos.body || "Revisa tu estado de conducción en Apptolva.").slice(0, 300),

@@ -2691,11 +2691,12 @@ body.auth-pending { visibility: hidden; }
      =================================================================== -->
 <script type="module">
   import {
-    browserLocalPersistence, collection, doc, getAuth, getDoc, getFirebaseConfig,
-    initializeApp, initializeFirestore, limit, onAuthStateChanged, onSnapshot, orderBy,
-    persistentLocalCache, persistentMultipleTabManager, query, setDoc,
+    browserLocalPersistence, collection, doc, getAuth, getDoc, getFirebaseConfig, getFirestore,
+    initializeApp, initializeFirestore, limit, memoryLocalCache, onAuthStateChanged, onSnapshot, orderBy,
+    persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, query, setDoc,
     setPersistence, signInWithEmailAndPassword
-  } from "./js/firebase-sdk.js";
+  } from "./js/firebase-sdk.js?v=177";
+  import { crearFirestoreResiliente, inicializarProteccionIOS } from "./js/iosCompat.js";
   import { leerPerfil, validarEntrada, validarEspacio } from "./js/controlSesion.js";
   import {
     RESULTADO_FALLA_CRITICA,
@@ -2711,9 +2712,15 @@ body.auth-pending { visibility: hidden; }
   const firebaseConfig = getFirebaseConfig();
   const app = initializeApp(firebaseConfig);
   const auth = getAuth(app);
-  const db = initializeFirestore(app, {
-    localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+  const db = crearFirestoreResiliente(app, {
+    initializeFirestore,
+    getFirestore,
+    persistentLocalCache,
+    persistentSingleTabManager,
+    persistentMultipleTabManager,
+    memoryLocalCache
   });
+  inicializarProteccionIOS({ mostrarBannerInstalacion: true, registrarSW: true });
   const ADMIN_PANEL_MODE = new URLSearchParams(window.location.search).get('panel') === 'admin';
   const adminAuthOverlay = document.getElementById('adminAuthOverlay');
   const adminAuthForm = document.getElementById('adminAuthForm');

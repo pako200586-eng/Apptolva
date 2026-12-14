@@ -1,4 +1,4 @@
-import { getFunctions, httpsCallable, onAuthStateChanged } from "./firebase-sdk.js";
+import { getFunctions, httpsCallable, onAuthStateChanged } from "./firebase-sdk.js?v=177";
 
 function validarCatalogo(operadores) {
   if (!operadores || typeof operadores !== "object" || Array.isArray(operadores)) {

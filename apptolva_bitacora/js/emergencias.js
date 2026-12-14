@@ -1,12 +1,16 @@
 import {
   getFirebaseConfig, initializeApp, getAuth, onAuthStateChanged,
-  initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
+  initializeFirestore, getFirestore, persistentLocalCache,
+  persistentSingleTabManager, persistentMultipleTabManager, memoryLocalCache,
   collection, doc, onSnapshot, query, setDoc, where
-} from './firebase-sdk.js';
+} from './firebase-sdk.js?v=177';
 import {
   borrarRespaldoReporte, guardarRespaldoReporte, leerPerfil,
   listarRespaldosReportes, validarEspacio
 } from './controlSesion.js';
+import {
+  crearFirestoreResiliente, esperarConTimeout, inicializarProteccionIOS
+} from './iosCompat.js';
 
 const button = document.getElementById('btnRegistrarEmergencia');
 const status = document.getElementById('fallaSaveStatus');
@@ -52,12 +56,20 @@ function observarReporte(data, user, alPendiente = () => {}, alError = () => {},
 }
 
 try {
+  if (typeof inicializarProteccionIOS === 'function') {
+    inicializarProteccionIOS({ mostrarBannerInstalacion: true });
+  }
   const config = getFirebaseConfig();
   projectId = config.projectId;
   const app = initializeApp(config);
   const auth = getAuth(app);
-  db = initializeFirestore(app, {
-    localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+  db = crearFirestoreResiliente(app, {
+    initializeFirestore,
+    getFirestore,
+    persistentLocalCache,
+    persistentSingleTabManager,
+    persistentMultipleTabManager,
+    memoryLocalCache
   });
 
   onAuthStateChanged(auth, (user) => {
@@ -115,6 +127,7 @@ try {
     mostrarEstado('Preparando el registro...', 'bg-blue-100 text-blue-700');
     let respaldoCreado = false;
     let bloquearReintento = false;
+    let payloadPreparado = null;
     try {
       if (auth.currentUser?.uid !== user.uid || usuario?.uid !== user.uid) {
         throw new Error('La sesión cambió. Vuelve al menú antes de registrar.');
@@ -151,24 +164,52 @@ try {
       if ((data.payload.fotoBase64?.length || 0) > 600000 || new Blob([JSON.stringify(data)]).size > 800000) {
         throw new Error('La foto es demasiado grande. Selecciona una imagen más pequeña.');
       }
-      try {
-        guardarRespaldoReporte(localStorage, projectId, user.uid, data);
-        respaldoCreado = true;
-      } finally {
-        window.abrirWhatsappFalla(payload);
-      }
+      payloadPreparado = payload;
+      guardarRespaldoReporte(localStorage, projectId, user.uid, data);
+      respaldoCreado = true;
+
+      mostrarEstado('Enviando al panel, no bloquees el teléfono...', 'bg-blue-100 text-blue-700');
       let pendiente;
       let errorLocal;
       const guardadoLocal = new Promise((resolve, reject) => { pendiente = resolve; errorLocal = reject; });
       const escritura = setDoc(ref, data);
       observarReporte(data, user, pendiente, errorLocal);
+
+      let errorEscritura = null;
       escritura.then(() => {
         borrarRespaldoReporte(localStorage, projectId, user.uid, data);
       }, (error) => {
+        errorEscritura = error;
         console.error('No se pudo sincronizar la emergencia:', error);
         mostrarEstado(`No se pudo sincronizar: ${error.message}. El respaldo sigue en este dispositivo.`, 'bg-red-100 text-red-700');
       }).catch((error) => console.error('No se pudo actualizar el respaldo de emergencia:', error));
-      await Promise.race([escritura, guardadoLocal]);
+
+      const timeoutSyncMs = typeof globalThis.__APPTOLVA_SYNC_TIMEOUT_MS__ === 'number'
+        ? globalThis.__APPTOLVA_SYNC_TIMEOUT_MS__
+        : 5500;
+      const hayRed = globalThis.navigator?.onLine !== false;
+      const estadoFinal = hayRed
+        ? await esperarConTimeout(
+            Promise.race([
+              escritura.then(() => 'synced'),
+              guardadoLocal.then(() => new Promise(() => {}))
+            ]),
+            timeoutSyncMs,
+            'pending'
+          )
+        : await Promise.race([
+            escritura.then(() => 'synced'),
+            guardadoLocal.then(() => 'pending')
+          ]);
+
+      if (errorEscritura) throw errorEscritura;
+
+      if (estadoFinal === 'synced') {
+        mostrarEstado(`Emergencia ${data.folio} confirmada en el panel. Toca el botón verde para avisar por WhatsApp.`, 'bg-green-100 text-green-700');
+      } else {
+        mostrarEstado('Guardado en este dispositivo; pendiente de sincronización con el servidor. Toca el botón verde para avisar por WhatsApp y mantén la app abierta al tener señal.', 'bg-amber-100 text-amber-700');
+      }
+      window.abrirWhatsappFalla(payload);
       document.getElementById('fallaUnidad').value = '';
       document.getElementById('fallaTolva1').value = '';
       document.getElementById('fallaDolly').value = '';
@@ -180,6 +221,9 @@ try {
       document.getElementById('fallaFotoLabel').textContent = 'TOMAR FOTO DE EVIDENCIA';
       window.limpiarFotoEmergencia();
     } catch (error) {
+      if (payloadPreparado) {
+        try { window.abrirWhatsappFalla(payloadPreparado); } catch { /* noop */ }
+      }
       bloquearReintento = respaldoCreado;
       console.error('No se pudo registrar la emergencia:', error);
       mostrarEstado(`No se pudo registrar: ${error.message}${respaldoCreado ? '. Reintenta el respaldo desde el menú.' : ''}`, 'bg-red-100 text-red-700');

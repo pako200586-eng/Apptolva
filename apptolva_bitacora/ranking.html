@@ -11,11 +11,6 @@
   <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png">
   <link rel="stylesheet" href="./css/fontawesome.min.css">
   <script src="./js/tailwindcss.js"></script>
-  <script>
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js'));
-    }
-  </script>
 </head>
 <body class="min-h-screen bg-slate-50 text-slate-800 pb-10">
   <header class="bg-orange-600 text-white p-4 sticky top-0 z-10 shadow flex items-center justify-between gap-3">
@@ -105,10 +100,11 @@
 
   <script type="module">
     import {
-      getFirebaseConfig, initializeApp, getAuth, onAuthStateChanged,
+      getFirebaseConfig, initializeApp, getAuth, onAuthStateChanged, getFirestore,
       initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-      doc, getDoc
-    } from './js/firebase-sdk.js';
+      persistentSingleTabManager, memoryLocalCache, doc, getDoc
+    } from './js/firebase-sdk.js?v=177';
+    import { crearFirestoreResiliente, inicializarProteccionIOS } from './js/iosCompat.js';
     import { leerPerfil } from './js/controlSesion.js';
     import {
       ESQUEMAS_OPERATIVOS, normalizarTexto, filtrarSegmentoPorEvento, filtrarSegmentoPorEsquema,
@@ -118,9 +114,15 @@
     const firebaseConfig = getFirebaseConfig();
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
-    const db = initializeFirestore(app, {
-      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+    const db = crearFirestoreResiliente(app, {
+      initializeFirestore,
+      getFirestore,
+      persistentLocalCache,
+      persistentSingleTabManager,
+      persistentMultipleTabManager,
+      memoryLocalCache
     });
+    inicializarProteccionIOS({ mostrarBannerInstalacion: true, registrarSW: true });
 
     const ETIQUETAS_FILTRO = {
       general: 'General',
