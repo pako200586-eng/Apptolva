@@ -1,3 +1,12 @@
+// Modelo de datos asumido y controles de autorización:
+// - /usuarios/{email}: documento maestro por correo en minúsculas con rol ('admin' | 'lectura' | 'master' | 'operador'),
+//   rol_evaluaciones ('admin' | 'evaluador' | 'sin_acceso'), activo (bool), estatus ('activo' | 'baja'), uid y numero_empleado.
+// - Superadmin / propietario (frank@apptolva.com): único autorizado para catálogo, ranking, licencias y eliminación de OTs.
+// - OTs y seguimiento: ordenes_trabajo, ot_por_reporte, falla_ot_cobertura (solo borrable en estado DESCARTADA o por superadmin)
+//   y ot_seguimiento (append-only salvo borrado en cascada de una OT por superadmin).
+// - Contadores (/sistema/contadores): incrementales / monotónicos; ningún admin puede sobrescribir con llaves extra ni decrementar.
+// - Reportes (/bitacora_reports): emergencias y checklists inmutables en contenido tras creación (solo synced_at actualizable).
+// - Evaluaciones (/evaluaciones_*): esquema acotado y propiedad verificada por correo/uid.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -80,23 +89,41 @@ service cloud.firestore {
       return isEmailPasswordUser() && getEvaluationRole() == 'admin';
     }
 
+    function optionalString(d, field, maxLength) {
+      return !(field in d) || (d[field] is string && d[field].size() <= maxLength);
+    }
+
+    function optionalNullableString(d, field, maxLength) {
+      return !(field in d) || d[field] == null || (d[field] is string && d[field].size() <= maxLength);
+    }
+
     function validEvaluation(evaluationId) {
-      return request.resource.data.keys().hasOnly([
+      let d = request.resource.data;
+      return d.keys().hasAll([
+          'id', 'timestamp', 'fecha', 'aspirante', 'master',
+          'score', 'apto', 'tipo', 'fullState', 'creadoPor', 'actualizadoEn'
+        ])
+        && d.keys().hasOnly([
           'id', 'timestamp', 'fecha', 'aspirante', 'master', 'centro',
           'unidad_neg', 'configuracion', 'motor', 'transmision', 'score',
           'apto', 'tipo', 'fullState', 'creadoPor', 'actualizadoEn'
         ])
-        && request.resource.data.id == evaluationId
-        && request.resource.data.tipo == 'operador_master'
-        && request.resource.data.timestamp is string
-        && request.resource.data.fecha is string
-        && request.resource.data.aspirante is string
-        && request.resource.data.master is string
-        && request.resource.data.score is number
-        && request.resource.data.apto is bool
-        && request.resource.data.fullState is map
-        && request.resource.data.creadoPor == request.auth.token.email.lower()
-        && request.resource.data.actualizadoEn is string;
+        && d.id == evaluationId && d.id is string && d.id.size() <= 128
+        && d.tipo == 'operador_master'
+        && d.timestamp is string && d.timestamp.size() <= 40
+        && d.fecha is string && d.fecha.size() <= 40
+        && d.aspirante is string && d.aspirante.size() <= 200
+        && d.master is string && d.master.size() <= 200
+        && optionalString(d, 'centro', 200)
+        && optionalString(d, 'unidad_neg', 200)
+        && optionalString(d, 'configuracion', 100)
+        && optionalString(d, 'motor', 100)
+        && optionalString(d, 'transmision', 100)
+        && d.score is number && d.score >= 0 && d.score <= 100
+        && d.apto is bool
+        && d.fullState is map && d.fullState.size() <= 250
+        && d.creadoPor is string && d.creadoPor.size() > 0 && d.creadoPor.size() <= 160
+        && d.actualizadoEn is string && d.actualizadoEn.size() <= 40;
     }
 
     function optionalDescargaString(d, field, maxLength) {
@@ -116,7 +143,7 @@ service cloud.firestore {
       return d.keys().hasAll([
           'folio', 'operador', 'fecha', 'granja', 'economico',
           'calificacion', 'resultado', 'observaciones', 'respuestas',
-          'evaluador', 'timestamp'
+          'evaluador', 'evaluadorEmail', 'timestamp'
         ])
         && d.keys().hasOnly([
           'folio', 'operador', 'fecha', 'granja', 'economico',
@@ -140,8 +167,7 @@ service cloud.firestore {
         && d.observaciones is string && d.observaciones.size() <= 4000
         && d.respuestas is map && d.respuestas.size() <= 30
         && d.evaluador is string && d.evaluador.size() <= 200
-        && (!d.keys().hasAny(['evaluadorEmail'])
-          || d.evaluadorEmail == request.auth.token.email.lower())
+        && d.evaluadorEmail is string && d.evaluadorEmail.size() > 0 && d.evaluadorEmail.size() <= 160
         && d.timestamp is string && d.timestamp.size() <= 40
         && (!('versionFormato' in d) || d.versionFormato in ['v1', 'v2'])
         && (!('configuracion' in d) || d.configuracion in ['', 'Full', 'Sencillo'])
@@ -166,42 +192,71 @@ service cloud.firestore {
     }
 
     function validConduccionEvaluation(evaluationId) {
-      return request.resource.data.keys().hasAll([
+      let d = request.resource.data;
+      return d.keys().hasAll([
           'id', 'creadoPor', 'timestamp', 'fecha', 'aspirante', 'master',
           'centro', 'unidad_neg', 'configuracion', 'motor', 'transmision',
           'score', 'apto', 'fullState'
         ])
-        && request.resource.data.keys().hasOnly([
+        && d.keys().hasOnly([
           'id', 'tipoEvaluacion', 'creadoPor', 'timestamp', 'fecha',
           'aspirante', 'master', 'centro', 'unidad_neg', 'configuracion',
           'motor', 'transmision', 'score', 'apto', 'fullState'
         ])
-        && request.resource.data.id == evaluationId
-        && (!request.resource.data.keys().hasAny(['tipoEvaluacion'])
-          || request.resource.data.tipoEvaluacion == 'Conducción')
-        && (request.resource.data.creadoPor == request.auth.uid
-          || (isEvaluationAdmin() && resource != null && request.resource.data.creadoPor == resource.data.creadoPor))
-        && request.resource.data.timestamp is string
-        && request.resource.data.fecha is string
-        && request.resource.data.aspirante is string
-        && request.resource.data.master is string
-        && request.resource.data.centro is string
-        && request.resource.data.unidad_neg is string
-        && request.resource.data.configuracion is string
-        && request.resource.data.motor is string
-        && request.resource.data.transmision is string
-        && request.resource.data.score is number
-        && request.resource.data.score >= 0
-        && request.resource.data.score <= 100
-        && request.resource.data.apto is bool
-        && request.resource.data.fullState is map;
+        && d.id == evaluationId && d.id is string && d.id.size() <= 128
+        && (!d.keys().hasAny(['tipoEvaluacion'])
+          || d.tipoEvaluacion == 'Conducción')
+        && d.creadoPor is string && d.creadoPor.size() > 0 && d.creadoPor.size() <= 128
+        && d.timestamp is string && d.timestamp.size() <= 40
+        && d.fecha is string && d.fecha.size() <= 40
+        && d.aspirante is string && d.aspirante.size() <= 200
+        && d.master is string && d.master.size() <= 200
+        && d.centro is string && d.centro.size() <= 200
+        && d.unidad_neg is string && d.unidad_neg.size() <= 200
+        && d.configuracion is string && d.configuracion.size() <= 100
+        && d.motor is string && d.motor.size() <= 100
+        && d.transmision is string && d.transmision.size() <= 100
+        && d.score is number
+        && d.score >= 0
+        && d.score <= 100
+        && d.apto is bool
+        && d.fullState is map && d.fullState.size() <= 250;
+    }
+
+    function validCounterField(d, field) {
+      return !(field in d) || (d[field] is int && d[field] >= 1);
+    }
+
+    function nonDecreasingCounterField(field) {
+      return !(field in resource.data)
+        || (field in request.resource.data
+          && request.resource.data[field] is int
+          && request.resource.data[field] >= resource.data[field]);
+    }
+
+    function validAdminContadoresCreate() {
+      let d = request.resource.data;
+      return d.keys().size() > 0
+        && d.keys().hasOnly(['folio_bitacora', 'folio_actual', 'folio_ot', 'folio_ot_actual'])
+        && validCounterField(d, 'folio_bitacora')
+        && validCounterField(d, 'folio_actual')
+        && validCounterField(d, 'folio_ot')
+        && validCounterField(d, 'folio_ot_actual');
+    }
+
+    function validAdminContadoresUpdate() {
+      return validAdminContadoresCreate()
+        && nonDecreasingCounterField('folio_bitacora')
+        && nonDecreasingCounterField('folio_actual')
+        && nonDecreasingCounterField('folio_ot')
+        && nonDecreasingCounterField('folio_ot_actual');
     }
 
     match /sistema/contadores {
       allow read: if signedIn();
       allow delete: if false;
 
-      allow create: if isAdmin()
+      allow create: if (isAdmin() && validAdminContadoresCreate())
         || (isRouteUser()
           && (
             (request.resource.data.keys().hasOnly(['folio_bitacora'])
@@ -210,7 +265,7 @@ service cloud.firestore {
               && request.resource.data.folio_actual == 1001)
           ));
 
-      allow update: if isAdmin()
+      allow update: if (isAdmin() && validAdminContadoresUpdate())
         || (isRouteUser()
           && (
             (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['folio_bitacora'])
@@ -246,7 +301,7 @@ service cloud.firestore {
       allow create: if request.resource.data.get('report_type', '') == 'emergencia'
         ? (isRouteUser() && request.resource.data.owner_uid == request.auth.uid
           && validEmergencyReport(reportId))
-        : (isAdmin()
+        : ((isAdmin() && validPasswordReport(reportId))
         || (isAnonymousOperator()
           && request.resource.data.owner_uid == request.auth.uid
           && !request.resource.data.keys().hasAny(['folio_definitivo', 'fecha_recepcion_nube'])
@@ -260,18 +315,23 @@ service cloud.firestore {
         ? (isRouteUser() && resource.data.owner_uid == request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['synced_at'])
           && validEmergencyReport(reportId))
-        : (isRouteUser()
-        && request.resource.data.get('report_type', '') != 'emergencia'
-        && request.resource.data.report_type == resource.data.report_type
-        && resource.data.owner_uid == request.auth.uid
-        && resource.data.get('turnoCerrado', false) != true
-        && request.resource.data.owner_uid == resource.data.owner_uid
-        && request.resource.data.created_at == resource.data.created_at
-        && request.resource.data.get('auditoria', []).size() >= resource.data.get('auditoria', []).size()
-        && validPasswordReport(reportId)
-        && request.resource.data.get('folio_definitivo', null) == resource.data.get('folio_definitivo', null)
-        && request.resource.data.get('fecha_recepcion_nube', null) == resource.data.get('fecha_recepcion_nube', null)
-        && (isAnonymousOperator() || validOperatorEmployeeNumber(request.resource.data)));
+        : (resource.data.get('report_type', '') == 'checklist'
+          ? (isRouteUser() && resource.data.owner_uid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['synced_at'])
+            && validPasswordReport(reportId)
+            && (isAnonymousOperator() || validOperatorEmployeeNumber(request.resource.data)))
+          : (isRouteUser()
+            && request.resource.data.get('report_type', '') == 'bitacora'
+            && resource.data.get('report_type', '') == 'bitacora'
+            && resource.data.owner_uid == request.auth.uid
+            && resource.data.get('turnoCerrado', false) != true
+            && request.resource.data.owner_uid == resource.data.owner_uid
+            && request.resource.data.created_at == resource.data.created_at
+            && request.resource.data.get('auditoria', []).size() >= resource.data.get('auditoria', []).size()
+            && validPasswordReport(reportId)
+            && request.resource.data.get('folio_definitivo', null) == resource.data.get('folio_definitivo', null)
+            && request.resource.data.get('fecha_recepcion_nube', null) == resource.data.get('fecha_recepcion_nube', null)
+            && (isAnonymousOperator() || validOperatorEmployeeNumber(request.resource.data))));
       allow delete: if false;
     }
 
@@ -405,24 +465,184 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    function validOtFolio(v) {
+      return (v is int && v >= 1)
+        || (v is string && v.size() > 0 && v.size() <= 60);
+    }
+
+    function validOtStatus(s) {
+      return s is string
+        && s in [
+          'NUEVA', 'ASIGNADA', 'EN PROCESO', 'EN_PROCESO',
+          'PENDIENTE REFACCION', 'PENDIENTE REFACCIÓN',
+          'TERMINADA', 'CERRADA', 'CANCELADA'
+        ];
+    }
+
+    function validOtMutableFields(d) {
+      return optionalNullableString(d, 'electromecanico', 200)
+        && optionalNullableString(d, 'proveedor_externo', 200)
+        && optionalNullableString(d, 'supervisor_mantenimiento', 200)
+        && optionalNullableString(d, 'fecha_realizacion', 40)
+        && (!('kilometraje' in d) || d.kilometraje == null || d.kilometraje is number || (d.kilometraje is string && d.kilometraje.size() <= 40))
+        && optionalNullableString(d, 'comentarios_ejecutor', 4000)
+        && optionalNullableString(d, 'comentarios_operador', 4000)
+        && optionalNullableString(d, 'evidencia_cierre', 1000)
+        && optionalString(d, 'descripcion_falla', 16000)
+        && optionalString(d, 'sistema', 300)
+        && (!('payload' in d) || (d.payload is map && d.payload.size() <= 120));
+    }
+
+    function validOrdenTrabajoCreate(otId) {
+      let d = request.resource.data;
+      return d.keys().hasAll(['id', 'folio_ot', 'estatus', 'fecha_apertura', 'updated_at'])
+        && d.keys().hasOnly([
+          'id', 'folio_ot', 'tipo_reporte', 'prioridad', 'origen', 'ot_origen_folio', 'ot_origen_id',
+          'reporte_id', 'reporte_ids', 'folios_checklist', 'folio_checklist', 'reporte_folio',
+          'unidad', 'unidad_busqueda', 'tractoAsociado', 'unidad_componente', 'tolva1', 'tolva2', 'dolly', 'tipo_equipo',
+          'operador', 'componente', 'sistema', 'sistemas', 'descripcion_falla', 'fallas_detalle',
+          'estatus', 'fecha_apertura', 'updated_at', 'cerrada_at', 'recurrencia', 'cobertura_por_falla',
+          'mecanico', 'electromecanico', 'proveedor_externo', 'supervisor', 'supervisor_mantenimiento',
+          'fecha_realizacion', 'kilometraje', 'comentarios_ejecutor', 'comentarios_operador',
+          'evidencia', 'evidencia_cierre', 'creado_por', 'payload'
+        ])
+        && d.id == otId && d.id is string && d.id.size() <= 128
+        && validOtFolio(d.folio_ot)
+        && validOtStatus(d.estatus)
+        && d.fecha_apertura is string && d.fecha_apertura.size() <= 40
+        && d.updated_at is string && d.updated_at.size() <= 40
+        && validOtMutableFields(d)
+        && optionalString(d, 'tipo_reporte', 40)
+        && optionalString(d, 'prioridad', 40)
+        && optionalString(d, 'origen', 60)
+        && optionalString(d, 'ot_origen_id', 128)
+        && optionalNullableString(d, 'reporte_id', 128)
+        && optionalString(d, 'folio_checklist', 128)
+        && optionalString(d, 'reporte_folio', 128)
+        && optionalString(d, 'unidad', 100)
+        && optionalString(d, 'unidad_busqueda', 100)
+        && optionalString(d, 'tractoAsociado', 100)
+        && optionalString(d, 'unidad_componente', 200)
+        && optionalString(d, 'tolva1', 100)
+        && optionalString(d, 'tolva2', 100)
+        && optionalString(d, 'dolly', 100)
+        && optionalString(d, 'tipo_equipo', 60)
+        && optionalString(d, 'operador', 200)
+        && optionalString(d, 'componente', 200)
+        && optionalNullableString(d, 'cerrada_at', 40)
+        && optionalString(d, 'mecanico', 200)
+        && optionalString(d, 'supervisor', 200)
+        && optionalString(d, 'evidencia', 1000)
+        && optionalString(d, 'creado_por', 200)
+        && (!('ot_origen_folio' in d) || d.ot_origen_folio == null || validOtFolio(d.ot_origen_folio))
+        && (!('recurrencia' in d) || (d.recurrencia is int && d.recurrencia >= 0 && d.recurrencia <= 1000))
+        && (!('cobertura_por_falla' in d) || d.cobertura_por_falla is bool)
+        && (!('reporte_ids' in d) || (d.reporte_ids is list && d.reporte_ids.size() <= 400))
+        && (!('folios_checklist' in d) || (d.folios_checklist is list && d.folios_checklist.size() <= 400))
+        && (!('sistemas' in d) || (d.sistemas is list && d.sistemas.size() <= 30))
+        && (!('fallas_detalle' in d) || (d.fallas_detalle is list && d.fallas_detalle.size() <= 100));
+    }
+
+    function validOrdenTrabajoUpdate() {
+      let d = request.resource.data;
+      let affected = d.diff(resource.data).affectedKeys();
+      return affected.hasOnly([
+          'estatus', 'updated_at', 'electromecanico', 'proveedor_externo',
+          'supervisor_mantenimiento', 'fecha_realizacion', 'kilometraje',
+          'comentarios_ejecutor', 'comentarios_operador', 'evidencia_cierre',
+          'descripcion_falla', 'sistema', 'payload'
+        ])
+        && (!('id' in resource.data) || d.id == resource.data.id)
+        && (!('folio_ot' in resource.data) || d.folio_ot == resource.data.folio_ot)
+        && (!('updated_at' in affected) || (d.updated_at is string && d.updated_at.size() <= 40))
+        && (!('estatus' in affected) || validOtStatus(d.estatus))
+        && (!('electromecanico' in affected) || optionalNullableString(d, 'electromecanico', 200))
+        && (!('proveedor_externo' in affected) || optionalNullableString(d, 'proveedor_externo', 200))
+        && (!('supervisor_mantenimiento' in affected) || optionalNullableString(d, 'supervisor_mantenimiento', 200))
+        && (!('fecha_realizacion' in affected) || optionalNullableString(d, 'fecha_realizacion', 40))
+        && (!('kilometraje' in affected) || !('kilometraje' in d) || d.kilometraje == null || d.kilometraje is number || (d.kilometraje is string && d.kilometraje.size() <= 40))
+        && (!('comentarios_ejecutor' in affected) || optionalNullableString(d, 'comentarios_ejecutor', 4000))
+        && (!('comentarios_operador' in affected) || optionalNullableString(d, 'comentarios_operador', 4000))
+        && (!('evidencia_cierre' in affected) || optionalNullableString(d, 'evidencia_cierre', 1000))
+        && (!('descripcion_falla' in affected) || optionalString(d, 'descripcion_falla', 16000))
+        && (!('sistema' in affected) || optionalString(d, 'sistema', 300))
+        && (!('payload' in affected) || !('payload' in d) || (d.payload is map && d.payload.size() <= 120));
+    }
+
     match /ordenes_trabajo/{otId} {
       allow read: if isPanelUser();
-      allow write: if isAdmin();
+      allow create: if isAdmin() && validOrdenTrabajoCreate(otId);
+      allow update: if isAdmin() && validOrdenTrabajoUpdate();
+      allow delete: if isCatalogOwner();
+    }
+
+    function validOtSeguimiento(segId) {
+      let d = request.resource.data;
+      return d.keys().hasAll(['id', 'ot_id', 'accion', 'usuario', 'comentario', 'fecha'])
+        && d.keys().hasOnly(['id', 'ot_id', 'accion', 'usuario', 'comentario', 'fecha'])
+        && d.id == segId && d.id is string && d.id.size() <= 128
+        && d.ot_id is string && d.ot_id.size() > 0 && d.ot_id.size() <= 128
+        && d.accion is string && d.accion.size() > 0 && d.accion.size() <= 60
+        && d.usuario is string && d.usuario.size() > 0 && d.usuario.size() <= 200
+        && d.comentario is string && d.comentario.size() <= 4000
+        && d.fecha is string && d.fecha.size() <= 40;
     }
 
     match /ot_seguimiento/{segId} {
       allow read: if isPanelUser();
-      allow write: if isAdmin();
+      allow create: if isAdmin() && validOtSeguimiento(segId);
+      allow update: if false;
+      allow delete: if isCatalogOwner();
+    }
+
+    function validOtPorReporte() {
+      let d = request.resource.data;
+      return d.keys().hasAll(['ot_id', 'folio_ot', 'fecha'])
+        && d.keys().hasOnly(['ot_id', 'folio_ot', 'fecha'])
+        && d.ot_id is string && d.ot_id.size() > 0 && d.ot_id.size() <= 128
+        && validOtFolio(d.folio_ot)
+        && d.fecha is string && d.fecha.size() <= 40;
     }
 
     match /ot_por_reporte/{reportId} {
       allow read: if isPanelUser();
-      allow write: if isAdmin();
+      allow create, update: if isAdmin() && validOtPorReporte();
+      allow delete: if isCatalogOwner();
+    }
+
+    function validFallaOtCobertura() {
+      let d = request.resource.data;
+      return d.keys().hasAll(['reporte_id', 'ot_id', 'falla_key', 'estado', 'updated_at'])
+        && d.keys().hasOnly([
+          'reporte_id', 'folio', 'ot_id', 'falla_key', 'unidad', 'unit_id',
+          'componente', 'sistema', 'item', 'estado', 'motivo_descarte',
+          'descartada_por', 'descartada_en', 'atendido_en_bloque',
+          'created_at', 'updated_at'
+        ])
+        && d.reporte_id is string && d.reporte_id.size() > 0 && d.reporte_id.size() <= 128
+        && d.ot_id is string && d.ot_id.size() <= 128
+        && d.falla_key is string && d.falla_key.size() > 0 && d.falla_key.size() <= 300
+        && d.estado in ['EN_PROCESO', 'ATENDIDA', 'DESCARTADA']
+        && (d.estado == 'DESCARTADA' || d.ot_id.size() > 0)
+        && d.updated_at is string && d.updated_at.size() <= 40
+        && optionalString(d, 'folio', 128)
+        && optionalString(d, 'unidad', 60)
+        && optionalString(d, 'unit_id', 60)
+        && optionalString(d, 'componente', 120)
+        && optionalString(d, 'sistema', 120)
+        && optionalString(d, 'item', 300)
+        && optionalString(d, 'motivo_descarte', 1000)
+        && optionalString(d, 'descartada_por', 200)
+        && optionalString(d, 'descartada_en', 40)
+        && optionalString(d, 'created_at', 40)
+        && (!('atendido_en_bloque' in d) || d.atendido_en_bloque is bool);
     }
 
     match /falla_ot_cobertura/{coverageId} {
       allow read: if isPanelUser();
-      allow write: if isAdmin();
+      allow create, update: if isAdmin() && validFallaOtCobertura();
+      allow delete: if isCatalogOwner()
+        || (isAdmin() && resource.data.get('estado', '') == 'DESCARTADA');
     }
 
     function validEquipo(equipoId) {
@@ -465,28 +685,46 @@ service cloud.firestore {
 
     match /evaluaciones_operador_master/{evaluationId} {
       allow get, list: if isEvaluationAdmin();
-      allow create: if isEvaluationUser() && validEvaluation(evaluationId);
-      allow update: if isEvaluationAdmin() && validEvaluation(evaluationId);
+      allow create: if isEvaluationUser()
+        && request.resource.data.creadoPor == request.auth.token.email.lower()
+        && validEvaluation(evaluationId);
+      allow update: if isEvaluationAdmin()
+        && (request.resource.data.creadoPor == request.auth.token.email.lower()
+          || ('creadoPor' in resource.data && request.resource.data.creadoPor == resource.data.creadoPor))
+        && validEvaluation(evaluationId);
       allow delete: if isEvaluationAdmin();
     }
 
     match /evaluaciones_conduccion/{evaluationId} {
       allow get, list: if isEvaluationUser();
       allow create: if isEvaluationUser()
+        && request.resource.data.creadoPor == request.auth.uid
         && validConduccionEvaluation(evaluationId);
       allow update: if isEvaluationUser()
-        && (resource.data.creadoPor == request.auth.uid || isEvaluationAdmin())
+        && (resource.data.creadoPor == request.auth.uid
+          ? request.resource.data.creadoPor == resource.data.creadoPor
+          : (isEvaluationAdmin()
+            && (request.resource.data.creadoPor == request.auth.uid
+              || request.resource.data.creadoPor == resource.data.creadoPor)))
         && validConduccionEvaluation(evaluationId);
+      allow delete: if false;
     }
 
     match /evaluaciones_descarga/{evaluationId} {
       allow get, list: if isEvaluationUser();
-      allow create: if isEvaluationUser() && validDescargaEvaluation(evaluationId);
+      allow create: if isEvaluationUser()
+        && request.resource.data.evaluadorEmail == request.auth.token.email.lower()
+        && validDescargaEvaluation(evaluationId);
       allow update: if isEvaluationUser()
         && (isEvaluationAdmin()
-          || !('evaluadorEmail' in resource.data)
-          || resource.data.evaluadorEmail == request.auth.token.email.lower())
+          ? (request.resource.data.evaluadorEmail == request.auth.token.email.lower()
+            || ('evaluadorEmail' in resource.data
+              && request.resource.data.evaluadorEmail == resource.data.evaluadorEmail))
+          : ('evaluadorEmail' in resource.data
+            && resource.data.evaluadorEmail == request.auth.token.email.lower()
+            && request.resource.data.evaluadorEmail == resource.data.evaluadorEmail))
         && validDescargaEvaluation(evaluationId);
+      allow delete: if false;
     }
 
     function validAlertaPush(uid) {
@@ -506,7 +744,9 @@ service cloud.firestore {
         && d.subscription.keys is map
         && d.subscription.keys.keys().hasOnly(['p256dh', 'auth'])
         && d.subscription.keys.p256dh is string
+        && d.subscription.keys.p256dh.size() <= 300
         && d.subscription.keys.auth is string
+        && d.subscription.keys.auth.size() <= 300
         && d.fire_at_270 is number
         && d.fire_at_300 is number
         && d.sent_270 == false

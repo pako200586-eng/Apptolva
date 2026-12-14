@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { crearFirestoreResiliente, esperarConTimeout } from '../apptolva_bitacora/js/iosCompat.js';
+import { crearFirestoreResiliente, esperarConTimeout, limpiarErrorRespaldo, resolverPermisoDenegadoRespaldo, tieneErrorRespaldoParaUid } from '../apptolva_bitacora/js/iosCompat.js';
 
 const source = readFileSync(new URL('../apptolva_bitacora/js/emergencias.js', import.meta.url), 'utf8')
   .replace(/^import\s*\{[\s\S]*?\}\s*from\s*['"][^'"]+['"];\s*/gm, '');
@@ -12,7 +12,15 @@ const etiquetasContext = vm.createContext({ window: {} });
 vm.runInContext(readFileSync(new URL('../apptolva_bitacora/js/etiquetasOT.js', import.meta.url), 'utf8'), etiquetasContext);
 const etiquetasOT = etiquetasContext.window.etiquetasOT;
 
-function entorno({ user = { uid: 'operador', email: 'op@example.test' }, foto = null, storage = {}, errorRespaldo = false, onLine = false, timeoutMs = 20 } = {}) {
+function entorno({
+  user = { uid: 'operador', email: 'op@example.test' },
+  foto = null,
+  storage = {},
+  errorRespaldo = false,
+  onLine = false,
+  timeoutMs = 20,
+  getDocFromServerImpl = async () => ({ exists: () => false })
+} = {}) {
   const elementos = Object.fromEntries([
     'btnRegistrarEmergencia', 'fallaSaveStatus', 'fallaOperador', 'fallaUnidad', 'fallaDesc',
     'fallaTolva1', 'fallaDolly', 'fallaTolva2', 'fallaKm',
@@ -36,17 +44,24 @@ function entorno({ user = { uid: 'operador', email: 'op@example.test' }, foto = 
     window, Blob, console: { error() {}, warn() {} }, document: { getElementById: (id) => elementos[id] },
     navigator: { onLine },
     __APPTOLVA_SYNC_TIMEOUT_MS__: timeoutMs,
-    localStorage: { getItem: (key) => storage[key] || null }, sessionStorage: { getItem: () => null },
+    localStorage: {
+      getItem: (key) => (Object.prototype.hasOwnProperty.call(storage, key) ? storage[key] : null),
+      setItem: (key, val) => { storage[key] = String(val); },
+      removeItem: (key) => { delete storage[key]; }
+    },
+    sessionStorage: { getItem: () => null },
     getFirebaseConfig: () => ({ projectId: 'demo' }), initializeApp: () => ({}), getAuth: () => auth,
     initializeFirestore: () => ({}), getFirestore: () => ({}),
     persistentLocalCache: () => ({}), persistentSingleTabManager: () => ({}),
     persistentMultipleTabManager: () => ({}), memoryLocalCache: () => ({}),
     crearFirestoreResiliente, esperarConTimeout, inicializarProteccionIOS: () => {},
+    limpiarErrorRespaldo, resolverPermisoDenegadoRespaldo, tieneErrorRespaldoParaUid,
     onAuthStateChanged: (_, callback) => callback(user),
     collection: () => ({}), doc: (...args) => ({ id: args.length === 1 ? 'unico' : args[2] }),
     query: (_, ...filtros) => ({ filtros }), where: (...args) => args,
     onSnapshot: (ref, __, next, error) => { callbacks.push({ ref, next, error }); return () => {}; },
     setDoc: (_, data) => { escritos.push(data); return escritura; },
+    getDocFromServer: (...args) => getDocFromServerImpl(...args),
     validarEspacio() {}, leerPerfil: () => ({ nombre: 'Operador', rol: 'operador' }),
     listarRespaldosReportes: () => [...respaldos.values()],
     guardarRespaldoReporte: (_, __, ___, data) => {
@@ -529,7 +544,7 @@ test('la escucha actualiza emergencias, respeta la sesión y cancela el listener
 
 test('sw.js y evaluaciones.html eliminan residuos de migración y conservan Web Push NOM-087', () => {
   const worker = readFileSync(new URL('../apptolva_bitacora/sw.js', import.meta.url), 'utf8');
-  assert.match(worker, /const CACHE_VERSION = "v178";/);
+  assert.match(worker, /const CACHE_VERSION = "v179";/);
   assert.doesNotMatch(worker, /\/api\/store-bitacora/);
   assert.doesNotMatch(worker, /\/api\/admin-reports/);
   assert.doesNotMatch(worker, /GAS_DOPOST_URL/);

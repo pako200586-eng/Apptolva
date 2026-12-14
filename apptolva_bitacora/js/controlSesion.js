@@ -14,7 +14,8 @@ export function guardarRespaldoReporte(storage, projectId, uid, data) {
   storage.setItem(key, contenido);
 }
 
-export function listarRespaldosReportes(storage, projectId, uid) {
+export function listarRespaldosReportes(storage, projectId, uid, opciones = {}) {
+  const incluirAnonimos = opciones?.incluirAnonimosProyecto === true && !leerObjeto(storage, CLAVE_ESPACIO);
   const result = [];
   for (let i = 0; i < storage.length; i++) {
     const key = storage.key(i);
@@ -26,7 +27,7 @@ export function listarRespaldosReportes(storage, projectId, uid) {
         key !== PREFIJO_RESPALDO + backup.data.id || backup.data.owner_uid !== backup.uid) {
       throw new Error('Hay un respaldo de reporte inválido; no lo borres y contacta al administrador.');
     }
-    if (backup.projectId === projectId && backup.uid === uid) result.push(backup.data);
+    if (backup.projectId === projectId && (backup.uid === uid || incluirAnonimos)) result.push(backup.data);
   }
   return result;
 }

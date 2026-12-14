@@ -990,7 +990,7 @@
         }
 
         // Envía a la nube los cierres pendientes. Si no hay red, se quedan en la cola y se reintentan.
-        async function sincronizarCierresPendientes() {
+        async function sincronizarCierresPendientes({ forzarManual = false } = {}) {
             if (!navigator.onLine) {
                 if (leerCierresPendientes().length) setCloudStatus("offline");
                 return;
@@ -1013,11 +1013,23 @@
             try {
                 for (const cierre of pendientes) {
                     if (!navigator.onLine) break;
+                    if (cierre.errorPermiso === true && !forzarManual) {
+                        huboError = true;
+                        continue;
+                    }
                     try {
-                        await window.guardarBitacoraEnFirestore(cierre.payload);
+                        await window.guardarBitacoraEnFirestore(cierre.payload, { forzarReintento: Boolean(forzarManual) });
                         guardarCierresPendientes(leerCierresPendientes().filter(c => c.id !== cierre.id));
                     } catch (error) {
                         huboError = true;
+                        if (error?.code === 'permission-denied') {
+                            const actual = leerCierresPendientes().map((c) => (
+                                c.id === cierre.id
+                                    ? { ...c, errorPermiso: true, ultimoError: error.message || 'permission-denied' }
+                                    : c
+                            ));
+                            guardarCierresPendientes(actual);
+                        }
                         console.error("No se pudo sincronizar el cierre de bitácora:", error);
                     }
                 }
@@ -1032,7 +1044,7 @@
                 if (reintentarCierresAlTerminar) {
                     reintentarCierresAlTerminar = false;
                     if (navigator.onLine && leerCierresPendientes().length) {
-                        sincronizarCierresPendientes();
+                        sincronizarCierresPendientes({ forzarManual: false });
                     }
                 }
             }
@@ -1040,7 +1052,7 @@
 
         document.getElementById('reintentarCierres').addEventListener('click', () => {
             sincronizarSilencioso();
-            sincronizarCierresPendientes();
+            sincronizarCierresPendientes({ forzarManual: true });
         });
 
         // Reinicia el periodo sin recargar la página y protege contra re-escritura accidental en pagehide
@@ -2408,9 +2420,10 @@
         } from "./js/firebase-sdk.js?v=177";
         import { getAuth, onAuthStateChanged } from "./js/firebase-sdk.js?v=177";
         import { iniciarSincronizacionOperadores } from "./js/sincronizarOperadores.js";
-        import { compartirODescargarPdf, crearFirestoreResiliente, esDispositivoIOS, inicializarProteccionIOS } from "./js/iosCompat.js";
+        import { compartirODescargarPdf, crearFirestoreResiliente, esDispositivoIOS, guardarDocumentoConRecuperacionIOS, inicializarProteccionIOS } from "./js/iosCompat.js";
         window.apptolvaEsDispositivoIOS = esDispositivoIOS;
         window.apptolvaCompartirODescargarPdf = compartirODescargarPdf;
+        window.apptolvaGuardarDocumentoConRecuperacion = guardarDocumentoConRecuperacionIOS;
         import { crearObservadorFolio } from "./js/observadorFolio.js";
         import { actualizarLicenciaPerfilCache, esFechaIsoValida, evaluarFechaVigencia, extraerNumeroEmpleado, leerPerfil, normalizarLicencia, validarEspacio } from "./js/controlSesion.js";
       
@@ -2520,7 +2533,7 @@
                 }
             };
 
-            window.guardarBitacoraEnFirestore = async function(payload) {
+            window.guardarBitacoraEnFirestore = async function(payload, opciones = {}) {
                 if (!uidAutorizado || auth.currentUser?.uid !== uidAutorizado) {
                     throw new Error("La sesión de ruta no está autorizada.");
                 }
@@ -2604,38 +2617,22 @@
                     ...(localStorage.getItem(serverCreatedKey) ? {} : { server_created_at: serverTimestamp() })
                 };
 
-                try {
-                    await setDoc(reportRef, data, { merge: true });
-                } catch (error) {
-                    if (error?.code === "permission-denied" && data.turnoCerrado === true) {
-                        let existente = null;
-                        try {
-                            existente = await getDocFromServer(reportRef);
-                        } catch (_) {
-                            throw error;
-                        }
-                        if (
-                            existente.exists()
-                            && existente.get("owner_uid") === ownerUid
-                            && existente.get("report_type") === "bitacora"
-                            && existente.get("turnoCerrado") === true
-                        ) {
-                            localStorage.setItem(serverCreatedKey, "1");
-                            return {
-                                id: reportId,
-                                url: new URL(`./viewer.html?id=${reportId}`, window.location.href).href,
-                                status: "synced",
-                                yaCerradoEnNube: true
-                            };
-                        }
-                    }
-                    throw error;
-                }
+                const resGuardado = await guardarDocumentoConRecuperacionIOS({
+                    ref: reportRef,
+                    data,
+                    user: auth.currentUser || { uid: ownerUid, isAnonymous: false },
+                    setDoc,
+                    getDoc: getDocFromServer,
+                    setDocOptions: { merge: true },
+                    storage: localStorage,
+                    forzarReintento: Boolean(opciones?.forzarReintento)
+                });
                 localStorage.setItem(serverCreatedKey, "1");
                 return {
                     id: reportId,
                     url: new URL(`./viewer.html?id=${reportId}`, window.location.href).href,
-                    status: "synced"
+                    status: "synced",
+                    ...(resGuardado.yaExistiaEnServidor ? { yaCerradoEnNube: true } : {})
                 };
             };
 

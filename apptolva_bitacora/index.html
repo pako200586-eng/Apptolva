@@ -2501,7 +2501,7 @@
         } from "./js/firebase-sdk.js?v=177";
         import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "./js/firebase-sdk.js?v=177";
         import { iniciarSincronizacionOperadores } from "./js/sincronizarOperadores.js";
-        import { compartirODescargarPdf, crearFirestoreResiliente, esDispositivoIOS, esperarConTimeout, exportarCanvasAJpegSobreBlanco, inicializarProteccionIOS } from "./js/iosCompat.js";
+        import { compartirODescargarPdf, crearFirestoreResiliente, esDispositivoIOS, esperarConTimeout, exportarCanvasAJpegSobreBlanco, inicializarProteccionIOS, leerErrorRespaldo, limpiarErrorRespaldo, resolverPermisoDenegadoRespaldo, tieneErrorRespaldoParaUid } from "./js/iosCompat.js";
         import { actualizarLicenciaPerfilCache, borrarPerfil, borrarRespaldoReporte, debeSincronizarPerfilOperador, esFechaIsoValida, evaluarFechaVigencia, extraerNumeroEmpleado, guardarPerfil, guardarRespaldoReporte, hayTrabajoAnterior, intervaloHistorial, leerPerfil, listarRespaldosReportes, normalizarLicencia, normalizarUsuarioAcceso, perfilValido, permisosMenu, puedeVerHistorial, registrarEspacio, validarEntrada } from "./js/controlSesion.js";
         import {
             TIEMPO_MINIMO_INSPECCION_SEG,
@@ -2683,14 +2683,17 @@
                 const status = document.getElementById('respaldos-estado');
                 if (!usuarioActivo) return;
                 try {
-                    const reports = listarRespaldosReportes(localStorage, projectId, usuarioActivo.uid);
+                    const reports = listarRespaldosReportes(localStorage, projectId, usuarioActivo.uid, {
+                        incluirAnonimosProyecto: Boolean(usuarioActivo.isAnonymous)
+                    });
                     list.replaceChildren();
                     section.classList.toggle('hidden', reports.length === 0);
                     status.textContent = 'Conservados en este dispositivo hasta que el servidor confirme su recepción.';
                     for (const data of reports) {
                         const item = document.createElement('li');
                         const label = document.createElement('span');
-                        label.textContent = `${data.folio || data.id} `;
+                        const errPrevio = leerErrorRespaldo(localStorage, data.id);
+                        label.textContent = `${data.folio || data.id}${errPrevio ? ' (Error de permisos — reintentar manual)' : ''} `;
                         const button = document.createElement('button');
                         button.type = 'button';
                         button.className = 'rounded bg-slate-700 p-3 text-white font-bold';
@@ -2698,7 +2701,7 @@
                         button.addEventListener('click', async () => {
                             button.disabled = true;
                             try {
-                                const result = await escribirReporte(data, usuarioActivo);
+                                const result = await escribirReporte(data, usuarioActivo, { esReintento: true, forzarReintento: true });
                                 status.textContent = result.status === 'pending'
                                     ? 'Guardado localmente; esperando confirmación del servidor.'
                                     : 'Reporte confirmado por el servidor.';
@@ -3163,12 +3166,15 @@
             async function reintentarRespaldosAutomatico() {
                 if (!navigator.onLine || !usuarioActivo || auth.currentUser?.uid !== usuarioActivo.uid) return;
                 try {
-                    const pendientes = listarRespaldosReportes(localStorage, projectId, usuarioActivo.uid);
+                    const pendientes = listarRespaldosReportes(localStorage, projectId, usuarioActivo.uid, {
+                        incluirAnonimosProyecto: Boolean(usuarioActivo.isAnonymous)
+                    });
                     for (const data of pendientes) {
                         if (!navigator.onLine) break;
                         if (observersByReportId.has(data.id)) continue;
+                        if (tieneErrorRespaldoParaUid(localStorage, data.id, usuarioActivo.uid)) continue;
                         try {
-                            await escribirReporte(data, usuarioActivo);
+                            await escribirReporte(data, usuarioActivo, { esReintento: true, forzarReintento: false });
                         } catch (err) {
                             console.warn('Reintento automático de respaldo pendiente:', data.id, err?.message || err);
                         }
@@ -3293,31 +3299,73 @@
                 return escribirReporte(data, user);
             };
 
-            async function escribirReporte(data, user) {
-                if (!user || usuarioActivo?.uid !== user.uid || auth.currentUser?.uid !== user.uid || data.owner_uid !== user.uid) {
+            async function escribirReporte(data, user, { esReintento = false, forzarReintento = false } = {}) {
+                if (!user || usuarioActivo?.uid !== user.uid || auth.currentUser?.uid !== user.uid) {
+                    throw new Error('El respaldo pertenece a otra sesión.');
+                }
+                const cambioOwnerAnonimo = data.owner_uid !== user.uid;
+                if (cambioOwnerAnonimo && !(esReintento && user.isAnonymous === true)) {
                     throw new Error('El respaldo pertenece a otra sesión.');
                 }
                 const id = data.id;
                 if (observersByReportId.has(id)) throw new Error("Este reporte ya se está sincronizando.");
+                if (!forzarReintento && tieneErrorRespaldoParaUid(localStorage, id, user.uid)) {
+                    const err = new Error('El respaldo tuvo un rechazo previo de permisos y requiere reintento manual.');
+                    err.code = 'permission-denied';
+                    throw err;
+                }
+                const uidOriginal = data.owner_uid;
+                const dataOriginal = data;
                 const docRef = doc(db, "bitacora_reports", id);
-                const writePendingLocally = new Promise((resolve, reject) => {
-                    observarSincronizacionReporte(id, resolve, reject);
-                });
+                const writePendingLocally = cambioOwnerAnonimo
+                    ? new Promise(() => {})
+                    : new Promise((resolve, reject) => {
+                        observarSincronizacionReporte(id, resolve, reject);
+                    });
 
-                const writePromise = setDoc(docRef, data);
-                writePromise.then(() => {
-                    borrarRespaldoReporte(localStorage, projectId, user.uid, data);
-                    mostrarRespaldos();
-                }, (error) => {
-                    const unsubscribe = observersByReportId.get(id);
-                    if (unsubscribe) {
-                        unsubscribe();
-                        observersByReportId.delete(id);
+                const writePromise = setDoc(docRef, dataOriginal).then(
+                    () => {
+                        limpiarErrorRespaldo(localStorage, id);
+                        borrarRespaldoReporte(localStorage, projectId, uidOriginal, dataOriginal);
+                        mostrarRespaldos();
+                    },
+                    async (error) => {
+                        let errorFinal = error;
+                        if (error?.code === 'permission-denied') {
+                            const res = await resolverPermisoDenegadoRespaldo({
+                                ref: docRef,
+                                data: dataOriginal,
+                                user,
+                                setDoc,
+                                getDoc: getDocFromServer,
+                                storage: localStorage
+                            });
+                            if (res.recuperado) {
+                                const unsubscribe = observersByReportId.get(id);
+                                if (unsubscribe) {
+                                    unsubscribe();
+                                    observersByReportId.delete(id);
+                                }
+                                borrarRespaldoReporte(localStorage, projectId, uidOriginal, dataOriginal);
+                                mostrarRespaldos();
+                                window.dispatchEvent(new CustomEvent("firestore-report-synced", { detail: { id } }));
+                                return;
+                            }
+                            if (res.error) errorFinal = res.error;
+                        }
+                        const unsubscribe = observersByReportId.get(id);
+                        if (unsubscribe) {
+                            unsubscribe();
+                            observersByReportId.delete(id);
+                        }
+                        mostrarRespaldos();
+                        window.dispatchEvent(new CustomEvent("firestore-report-sync-error", {
+                            detail: { id, message: errorFinal.message }
+                        }));
+                        throw errorFinal;
                     }
-                    window.dispatchEvent(new CustomEvent("firestore-report-sync-error", {
-                        detail: { id, message: error.message }
-                    }));
-                }).catch((error) => console.error('No se pudo actualizar el respaldo confirmado:', error));
+                );
+                writePromise.catch(() => {});
                 const timeoutSyncMs = typeof globalThis.__APPTOLVA_SYNC_TIMEOUT_MS__ === 'number'
                     ? globalThis.__APPTOLVA_SYNC_TIMEOUT_MS__
                     : 7000;

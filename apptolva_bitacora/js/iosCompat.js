@@ -452,3 +452,186 @@ export async function compartirODescargarPdf(
   }
   return { modo: 'blob-url', url: blobUrl };
 }
+
+export const CLAVE_PREFIJO_ERROR_RESPALDO = 'apptolva_retry_error_';
+
+function claveErrorRespaldo(id) {
+  return `${CLAVE_PREFIJO_ERROR_RESPALDO}${String(id || '').trim()}`;
+}
+
+export function leerErrorRespaldo(storage, id) {
+  if (!storage || !id) return null;
+  try {
+    const raw = storage.getItem(claveErrorRespaldo(id));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function marcarErrorRespaldo(storage, id, { uid = '', code = 'permission-denied', message = '' } = {}) {
+  if (!storage || !id) return false;
+  try {
+    storage.setItem(claveErrorRespaldo(id), JSON.stringify({
+      uid: String(uid || ''),
+      code: String(code || 'permission-denied'),
+      message: String(message || '').slice(0, 200),
+      at: new Date().toISOString()
+    }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function limpiarErrorRespaldo(storage, id) {
+  if (!storage || !id) return;
+  try {
+    storage.removeItem?.(claveErrorRespaldo(id));
+  } catch { /* noop */ }
+}
+
+export function tieneErrorRespaldoParaUid(storage, id, uid = '') {
+  const err = leerErrorRespaldo(storage, id);
+  if (!err) return false;
+  return !uid || !err.uid || err.uid === uid;
+}
+
+function leerCampoSnap(snap, campo) {
+  if (!snap) return undefined;
+  if (typeof snap.get === 'function') return snap.get(campo);
+  return snap.data?.()?.[campo];
+}
+
+export function estaReporteConfirmadoEnServidor(snap, data = {}, user = null) {
+  if (!snap?.exists?.()) return false;
+  if (snap?.metadata?.fromCache === true) return false;
+  const tipoEsperado = String(data?.report_type || 'checklist');
+  const tipoServidor = leerCampoSnap(snap, 'report_type');
+  if (tipoServidor && tipoServidor !== tipoEsperado) return false;
+
+  if (tipoEsperado === 'bitacora') {
+    const ownerServidor = leerCampoSnap(snap, 'owner_uid');
+    if (user?.uid && ownerServidor && ownerServidor !== user.uid) return false;
+    return leerCampoSnap(snap, 'turnoCerrado') === true || Boolean(leerCampoSnap(snap, 'folio_definitivo'));
+  }
+
+  const idServidor = leerCampoSnap(snap, 'id') || snap.id || data?.id;
+  return Boolean(data?.id) && idServidor === data.id;
+}
+
+export async function resolverPermisoDenegadoRespaldo({
+  ref,
+  data,
+  user,
+  setDoc,
+  getDoc,
+  setDocOptions = undefined,
+  storage = null
+} = {}) {
+  let snap = null;
+  if (typeof getDoc === 'function') {
+    try {
+      snap = await getDoc(ref);
+    } catch {
+      snap = null;
+    }
+  }
+
+  if (estaReporteConfirmadoEnServidor(snap, data, user)) {
+    limpiarErrorRespaldo(storage, data?.id);
+    return { recuperado: true, estado: 'already-synced', ownerActualizado: false, dataFinal: data };
+  }
+
+  const puedeRecuperarAnonimo = Boolean(user?.isAnonymous === true)
+    && typeof user?.uid === 'string'
+    && user.uid.length > 0
+    && typeof data?.owner_uid === 'string'
+    && data.owner_uid !== user.uid
+    && !snap?.exists?.()
+    && typeof setDoc === 'function';
+
+  if (puedeRecuperarAnonimo) {
+    const dataActualizada = { ...data, owner_uid: user.uid };
+    try {
+      if (setDocOptions !== undefined) {
+        await setDoc(ref, dataActualizada, setDocOptions);
+      } else {
+        await setDoc(ref, dataActualizada);
+      }
+      limpiarErrorRespaldo(storage, data?.id);
+      return { recuperado: true, estado: 'synced', ownerActualizado: true, dataFinal: dataActualizada };
+    } catch (retryErr) {
+      marcarErrorRespaldo(storage, data?.id, {
+        uid: user?.uid || '',
+        code: retryErr?.code || 'permission-denied',
+        message: retryErr?.message || ''
+      });
+      return { recuperado: false, estado: 'error', ownerActualizado: false, error: retryErr };
+    }
+  }
+
+  marcarErrorRespaldo(storage, data?.id, {
+    uid: user?.uid || '',
+    code: 'permission-denied',
+    message: 'Permiso denegado sin confirmación en servidor'
+  });
+  return { recuperado: false, estado: 'error', ownerActualizado: false, error: null };
+}
+
+export async function guardarDocumentoConRecuperacionIOS({
+  ref,
+  data,
+  user,
+  setDoc,
+  getDoc,
+  setDocOptions = undefined,
+  storage = null,
+  forzarReintento = false
+} = {}) {
+  if (!forzarReintento && tieneErrorRespaldoParaUid(storage, data?.id, user?.uid)) {
+    const err = new Error('El respaldo tuvo un rechazo previo de permisos y espera revisión manual.');
+    err.code = 'permission-denied';
+    err.yaMarcadoError = true;
+    throw err;
+  }
+
+  try {
+    if (setDocOptions !== undefined) {
+      await setDoc(ref, data, setDocOptions);
+    } else {
+      await setDoc(ref, data);
+    }
+    limpiarErrorRespaldo(storage, data?.id);
+    return {
+      estado: 'synced',
+      yaExistiaEnServidor: false,
+      ownerActualizado: false,
+      dataFinal: data
+    };
+  } catch (error) {
+    if (error?.code === 'permission-denied') {
+      const res = await resolverPermisoDenegadoRespaldo({
+        ref,
+        data,
+        user,
+        setDoc,
+        getDoc,
+        setDocOptions,
+        storage
+      });
+      if (res.recuperado) {
+        return {
+          estado: res.estado,
+          yaExistiaEnServidor: res.estado === 'already-synced',
+          ownerActualizado: res.ownerActualizado,
+          dataFinal: res.dataFinal
+        };
+      }
+      if (res.error) throw res.error;
+    }
+    throw error;
+  }
+}

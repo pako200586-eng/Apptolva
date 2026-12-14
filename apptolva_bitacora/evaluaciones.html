@@ -1391,6 +1391,10 @@
         // GUARDAR EVALUACIÓN DE DESCARGA EN FIREBASE FIRESTORE
         window.guardarDescargaFirebase = async function(evalData) {
             try {
+                const emailEvaluador = String(auth.currentUser?.email || currentEvaluatorEmail || "").trim().toLowerCase();
+                if (!emailEvaluador) {
+                    throw new Error("No se encontró el correo del evaluador autenticado.");
+                }
                 const folio = evalData.folio || `DESC-${Date.now().toString().slice(-6)}-${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
                 const payload = construirPayloadDescargaFirestore(
                     {
@@ -1399,7 +1403,7 @@
                         timestamp: new Date().toISOString()
                     },
                     {
-                        emailEvaluador: currentEvaluatorEmail || auth.currentUser?.email?.trim().toLowerCase() || "",
+                        emailEvaluador,
                         nombreEvaluador: currentEvaluatorName || getEvaluatorName(auth.currentUser)
                     }
                 );

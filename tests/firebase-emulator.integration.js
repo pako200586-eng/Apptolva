@@ -29,6 +29,7 @@ import {
   setLogLevel,
   setDoc,
   terminate,
+  updateDoc,
   where
 } from 'firebase/firestore';
 import cerrarFallasHandler, { idCobertura } from '../netlify/functions/cerrar-fallas-repetidas.js';
@@ -168,6 +169,11 @@ test('operadores autenticados solo consultan y modifican sus propios reportes', 
   await assert.rejects(setDoc(reference[0], { ...report, owner_uid: users[1].uid }));
   await assert.rejects(setDoc(reference[0], { ...report, extra: true }));
   await assert.rejects(setDoc(reference[0], { ...report, folio_definitivo: 'falso' }));
+  await assert.rejects(setDoc(reference[0], { ...report, unit_id: '99999' }), { code: 'permission-denied' });
+  await assert.rejects(
+    setDoc(reference[0], { payload: { employeeNumber: '221417', alterado: true } }, { merge: true }),
+    { code: 'permission-denied' }
+  );
   await setDoc(reference[0], { synced_at: new Date().toISOString() }, { merge: true });
   const own = query(collection(clients[0].db, 'bitacora_reports'), where('owner_uid', '==', users[0].uid));
   assert.equal((await getDocs(own)).size, 1);
@@ -217,12 +223,14 @@ test('reglas blindan bitacoras_087, ranking_semanal, acceso anónimo y edición 
   const users = [];
   const docLegacy = `legado-${appId}`;
   const docDescarga = `DESC-${appId}`;
+  const docDescargaLegada = `DESC-LEG-${appId}`;
   const docConduccion = `BACH-${appId}`;
   const docReporte = `rep-anon-${appId}`;
   t.after(async () => {
     await adminDb.collection('bitacoras_087').doc(docLegacy).delete();
     await adminDb.collection('ranking_semanal').doc('actual').delete();
     await adminDb.collection('evaluaciones_descarga').doc(docDescarga).delete();
+    await adminDb.collection('evaluaciones_descarga').doc(docDescargaLegada).delete();
     await adminDb.collection('evaluaciones_conduccion').doc(docConduccion).delete();
     await adminDb.collection('bitacora_reports').doc(docReporte).delete();
     for (const email of emails) await adminDb.collection('usuarios').doc(email).delete();
@@ -293,14 +301,48 @@ test('reglas blindan bitacoras_087, ranking_semanal, acceso anónimo y edición 
     calificacion: 85, resultado: 'APTO (APROBADO)', observaciones: 'OK', respuestas: { s1_1: 'SI' },
     evaluador: 'Master 1', evaluadorEmail: emails[0], timestamp: new Date().toISOString()
   };
+  const { evaluadorEmail: _sinCorreo, ...evalDescSinEmail } = evalDesc;
+  await assert.rejects(
+    setDoc(doc(clients[0].db, 'evaluaciones_descarga', `sin-email-${appId}`), {
+      ...evalDescSinEmail,
+      folio: `sin-email-${appId}`
+    }),
+    { code: 'permission-denied' }
+  );
   await setDoc(doc(clients[0].db, 'evaluaciones_descarga', docDescarga), evalDesc);
   await setDoc(doc(clients[0].db, 'evaluaciones_descarga', docDescarga), { ...evalDesc, calificacion: 92 });
   await assert.rejects(setDoc(doc(clients[1].db, 'evaluaciones_descarga', docDescarga), {
     ...evalDesc, evaluadorEmail: emails[1], calificacion: 70
   }), { code: 'permission-denied' });
+  // Admin puede actualizar preservando el correo del autor o asignando el suyo
+  await setDoc(doc(clients[2].db, 'evaluaciones_descarga', docDescarga), {
+    ...evalDesc, evaluadorEmail: emails[0], calificacion: 94
+  });
   await setDoc(doc(clients[2].db, 'evaluaciones_descarga', docDescarga), {
     ...evalDesc, evaluadorEmail: emails[2], calificacion: 96
   });
+  // Registro legado sin evaluadorEmail: un evaluador regular no puede apropiárselo; el admin sí puede normalizarlo
+  await adminDb.collection('evaluaciones_descarga').doc(docDescargaLegada).set({
+    ...evalDescSinEmail,
+    folio: docDescargaLegada
+  });
+  await assert.rejects(
+    setDoc(doc(clients[1].db, 'evaluaciones_descarga', docDescargaLegada), {
+      ...evalDescSinEmail,
+      folio: docDescargaLegada,
+      evaluadorEmail: emails[1],
+      calificacion: 60
+    }),
+    { code: 'permission-denied' }
+  );
+  await setDoc(doc(clients[2].db, 'evaluaciones_descarga', docDescargaLegada), {
+    ...evalDescSinEmail,
+    folio: docDescargaLegada,
+    evaluadorEmail: emails[2],
+    calificacion: 88
+  });
+  await assert.rejects(deleteDoc(doc(clients[2].db, 'evaluaciones_descarga', docDescarga)), { code: 'permission-denied' });
+  await assert.rejects(deleteDoc(doc(clients[2].db, 'evaluaciones_conduccion', docConduccion)), { code: 'permission-denied' });
   // Esquema v2 con falla crítica, trazabilidad técnica y firmas ligeras
   const evalDescV2 = {
     ...evalDesc,
@@ -566,8 +608,13 @@ test('cierre, reintento retroactivo y permisos funcionan con los emuladores', as
     idCobertura(reportesIds.tolvaOtraOt, firmaTolvaSegunda),
     idCobertura(reportesIds.sincronizadoTarde, firmaTracto),
     idCobertura(reportesIds.antiguoFueraVentana, firmaTracto),
-    `directo-${appId}`
+    `directo-${appId}`,
+    `descartado-${appId}`
   ];
+  const otSegPruebaId = `ot-sec-${appId}`;
+  const otLegadaCompatId = `ot-legado-${appId}`;
+  const segPruebaId = `seg-sec-${appId}`;
+  const reporteCandadoPruebaId = `rep-candado-${appId}`;
   let jobId = '';
   const economicoEquipo = String(Date.now()).slice(-9);
   const idEquipoPrueba = `dolly_${economicoEquipo}`;
@@ -589,6 +636,11 @@ test('cierre, reintento retroactivo y permisos funcionan con los emuladores', as
     await adminDb.collection('ordenes_trabajo').doc(otId).delete();
     await adminDb.collection('ordenes_trabajo').doc(otLegadaId).delete();
     await adminDb.collection('ordenes_trabajo').doc(otLegadaCoincidenteId).delete();
+    await adminDb.collection('ordenes_trabajo').doc(otSegPruebaId).delete();
+    await adminDb.collection('ordenes_trabajo').doc(otLegadaCompatId).delete();
+    await adminDb.collection('ot_seguimiento').doc(segPruebaId).delete();
+    await adminDb.collection('ot_por_reporte').doc(reporteCandadoPruebaId).delete();
+    await adminDb.collection('sistema').doc('contadores').delete();
     if (jobId) await adminDb.collection('cierres_masivos_ot').doc(jobId).delete();
     await adminDb.collection('control_depuracion').doc('retroactiva').delete();
     const eventos = await adminDb.collection('ot_seguimiento').where('ot_id', '==', otId).get();
@@ -806,19 +858,156 @@ test('cierre, reintento retroactivo y permisos funcionan con los emuladores', as
 
   const jobAdminSnapshot = await getDoc(doc(clientDb, 'cierres_masivos_ot', jobId));
   assert.equal(jobAdminSnapshot.exists(), true);
+  const rechazadoPorReglas = (error) => error.code === 'permission-denied';
+  const ahoraIso = new Date().toISOString();
+
+  // falla_ot_cobertura: esquema estricto y delete condicionado (DESCARTADA vs EN_PROCESO)
   const directCoverage = doc(clientDb, 'falla_ot_cobertura', `directo-${appId}`);
-  await setDoc(directCoverage, { report_id: 'prueba-reglas', falla_key: firmaTracto });
+  const ownerDirectCoverage = doc(ownerDb, 'falla_ot_cobertura', `directo-${appId}`);
+  await assert.rejects(
+    setDoc(directCoverage, { reporte_id: 'prueba-reglas', falla_key: firmaTracto, estado: 'EN_PROCESO', ot_id: '', updated_at: ahoraIso }),
+    rechazadoPorReglas,
+    'EN_PROCESO sin ot_id debe rechazarse'
+  );
+  await setDoc(directCoverage, {
+    reporte_id: 'prueba-reglas',
+    ot_id: otId,
+    falla_key: firmaTracto,
+    estado: 'EN_PROCESO',
+    updated_at: ahoraIso
+  });
 
   assert.equal((await getDoc(doc(readerDb, 'falla_ot_cobertura', `directo-${appId}`))).exists(), true);
   await assert.rejects(
-    setDoc(doc(readerDb, 'falla_ot_cobertura', `lectura-${appId}`), { report_id: 'no-autorizado' }),
-    (error) => error.code === 'permission-denied'
+    setDoc(doc(readerDb, 'falla_ot_cobertura', `lectura-${appId}`), {
+      reporte_id: 'no-autorizado', ot_id: otId, falla_key: firmaTracto, estado: 'EN_PROCESO', updated_at: ahoraIso
+    }),
+    rechazadoPorReglas
   );
   await assert.rejects(
     getDoc(doc(readerDb, 'cierres_masivos_ot', jobId)),
-    (error) => error.code === 'permission-denied'
+    rechazadoPorReglas
   );
-  await deleteDoc(directCoverage);
+  await assert.rejects(
+    deleteDoc(directCoverage),
+    rechazadoPorReglas,
+    'admin regular no puede borrar cobertura EN_PROCESO'
+  );
+  await deleteDoc(ownerDirectCoverage);
+
+  const discardedCoverage = doc(clientDb, 'falla_ot_cobertura', `descartado-${appId}`);
+  await setDoc(discardedCoverage, {
+    reporte_id: 'prueba-descarte',
+    ot_id: '',
+    falla_key: firmaTracto,
+    estado: 'DESCARTADA',
+    motivo_descarte: 'Duplicada',
+    updated_at: ahoraIso
+  });
+  await deleteDoc(discardedCoverage);
+  assert.equal((await getDoc(discardedCoverage)).exists(), false);
+
+  // OTs, seguimiento (append-only) y candado por reporte
+  const refOtSec = doc(clientDb, 'ordenes_trabajo', otSegPruebaId);
+  const refOtSecOwner = doc(ownerDb, 'ordenes_trabajo', otSegPruebaId);
+  const refSegSec = doc(clientDb, 'ot_seguimiento', segPruebaId);
+  const refSegSecOwner = doc(ownerDb, 'ot_seguimiento', segPruebaId);
+  const refCandadoSec = doc(clientDb, 'ot_por_reporte', reporteCandadoPruebaId);
+  const refCandadoSecOwner = doc(ownerDb, 'ot_por_reporte', reporteCandadoPruebaId);
+
+  await assert.rejects(
+    setDoc(refOtSec, { id: otSegPruebaId, folio_ot: 90002, estatus: 'INVALIDO', fecha_apertura: ahoraIso, updated_at: ahoraIso }),
+    rechazadoPorReglas
+  );
+  await setDoc(refOtSec, {
+    id: otSegPruebaId,
+    folio_ot: 90002,
+    estatus: 'NUEVA',
+    unidad: '14120',
+    fecha_apertura: ahoraIso,
+    updated_at: ahoraIso
+  });
+  await updateDoc(refOtSec, { estatus: 'EN PROCESO', updated_at: ahoraIso });
+  await assert.rejects(
+    updateDoc(refOtSec, { folio_ot: 90099, updated_at: ahoraIso }),
+    rechazadoPorReglas,
+    'folio_ot debe ser inmutable'
+  );
+  await assert.rejects(deleteDoc(refOtSec), rechazadoPorReglas, 'solo el superadmin elimina OTs');
+
+  await setDoc(refSegSec, {
+    id: segPruebaId,
+    ot_id: otSegPruebaId,
+    accion: 'CREACIÓN',
+    usuario: emailAdmin,
+    comentario: 'Alta de prueba',
+    fecha: ahoraIso
+  });
+  await assert.rejects(
+    updateDoc(refSegSec, { comentario: 'Alterado' }),
+    rechazadoPorReglas,
+    'ot_seguimiento es append-only'
+  );
+  await assert.rejects(deleteDoc(refSegSec), rechazadoPorReglas, 'admin regular no borra seguimiento');
+
+  await setDoc(refCandadoSec, { ot_id: otSegPruebaId, folio_ot: 90002, fecha: ahoraIso });
+  await assert.rejects(deleteDoc(refCandadoSec), rechazadoPorReglas, 'admin regular no borra ot_por_reporte');
+
+  await deleteDoc(refSegSecOwner);
+  await deleteDoc(refCandadoSecOwner);
+  await deleteDoc(refOtSecOwner);
+
+  // OT legada con campo histórico extra: admin puede actualizar estatus y cerrarla sin romper por llaves antiguas
+  await adminDb.collection('ordenes_trabajo').doc(otLegadaCompatId).set({
+    id: otLegadaCompatId,
+    folio_ot: 88001,
+    estatus: 'NUEVA',
+    unidad: '14105',
+    sistema: null,
+    campo_legado_v1: 'ok',
+    fecha_apertura: '2025-06-01T10:00:00.000Z',
+    updated_at: '2025-06-01T10:00:00.000Z'
+  });
+  const refOtLegadaCompat = doc(clientDb, 'ordenes_trabajo', otLegadaCompatId);
+  await updateDoc(refOtLegadaCompat, {
+    estatus: 'EN PROCESO',
+    comentarios_ejecutor: 'Revisión iniciada',
+    updated_at: ahoraIso
+  });
+  await updateDoc(refOtLegadaCompat, {
+    estatus: 'CERRADA',
+    fecha_realizacion: '2026-12-13',
+    updated_at: ahoraIso
+  });
+  const snapOtLegadaCompat = await getDoc(refOtLegadaCompat);
+  assert.equal(snapOtLegadaCompat.get('estatus'), 'CERRADA');
+  assert.equal(snapOtLegadaCompat.get('campo_legado_v1'), 'ok');
+  await assert.rejects(
+    updateDoc(refOtLegadaCompat, { campo_prohibido: 1, updated_at: ahoraIso }),
+    rechazadoPorReglas
+  );
+  await assert.rejects(
+    updateDoc(refOtLegadaCompat, { campo_legado_v1: 'alterado', updated_at: ahoraIso }),
+    rechazadoPorReglas
+  );
+  await assert.rejects(
+    updateDoc(refOtLegadaCompat, { folio_ot: 99999, updated_at: ahoraIso }),
+    rechazadoPorReglas
+  );
+
+  // sistema/contadores: esquema permitido y monotonicidad para admin
+  const refContadores = doc(clientDb, 'sistema', 'contadores');
+  await assert.rejects(
+    setDoc(refContadores, { campo_desconocido: 1 }, { merge: true }),
+    rechazadoPorReglas
+  );
+  await setDoc(refContadores, { folio_ot_actual: 200 }, { merge: true });
+  await assert.rejects(
+    setDoc(refContadores, { folio_ot_actual: 199 }, { merge: true }),
+    rechazadoPorReglas,
+    'el contador OT no puede decrementar'
+  );
+  await setDoc(refContadores, { folio_ot_actual: 201 }, { merge: true });
 
   const equipoValido = {
     id: idEquipoPrueba,
@@ -828,7 +1017,6 @@ test('cierre, reintento retroactivo y permisos funcionan con los emuladores', as
     estado: 'activo'
   };
   const referenciaEquipo = (db, id = idEquipoPrueba) => doc(db, 'catalogo_equipos', id);
-  const rechazadoPorReglas = (error) => error.code === 'permission-denied';
 
   await assert.rejects(
     setDoc(referenciaEquipo(clientDb), equipoValido),

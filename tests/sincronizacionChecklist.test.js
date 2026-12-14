@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { guardarDocumentoConRecuperacionIOS } from '../apptolva_bitacora/js/iosCompat.js';
 
 const checklist = readFileSync(new URL('../apptolva_bitacora/index.html', import.meta.url), 'utf8');
 const bitacora = readFileSync(new URL('../apptolva_bitacora/bitacora_master.html', import.meta.url), 'utf8');
@@ -162,6 +163,7 @@ function entornoSincronizacionBitacora({
     serverTimestamp: () => ({ __serverTimestamp: true }),
     setDoc: (...args) => setDocImpl(...args),
     getDocFromServer: (...args) => getDocFromServerImpl(...args),
+    guardarDocumentoConRecuperacionIOS,
     runTransaction: (...args) => (runTransactionImpl || defaultRunTransaction)(...args),
     observadorFolio: { observar: (id, ref) => observados.push({ id, ref }) },
     setCloudStatus: (estado, detalle = '') => estadosNube.push({ estado, detalle }),
@@ -331,4 +333,61 @@ test('sincronizarCierresPendientes conserva el cierre si permission-denied no co
   await env.context.sincronizarCierresPendientes();
   assert.equal(JSON.parse(env.localStorage.getItem('nom087_cierres_pendientes')).length, 1);
   assert.equal(env.estadosNube.at(-1).estado, 'error');
+});
+
+test('sincronizarCierresPendientes confirma por folio_definitivo y evita bucle tras permission-denied sin confirmación', async () => {
+  const envFolio = entornoSincronizacionBitacora({
+    folioInicial: 'FB1052',
+    setDocImpl: async () => {
+      const err = new Error('Missing or insufficient permissions');
+      err.code = 'permission-denied';
+      throw err;
+    },
+    getDocFromServerImpl: async () => ({
+      exists: () => true,
+      get: (campo) => ({ owner_uid: 'uid-op-1', report_type: 'bitacora', turnoCerrado: false, folio_definitivo: 'NOM-000123' }[campo])
+    })
+  });
+  const cierreFolio = {
+    id: 'cierre-3',
+    payload: {
+      folio: 'FB1052',
+      employeeNumber: '221948',
+      unitId: '14120',
+      license: 'LIC-1',
+      shiftStartHour: 8,
+      turnoCerrado: true,
+      logs: []
+    }
+  };
+  envFolio.localStorage.setItem('nom087_cierres_pendientes', JSON.stringify([cierreFolio]));
+  await envFolio.context.sincronizarCierresPendientes();
+  assert.deepEqual(JSON.parse(envFolio.localStorage.getItem('nom087_cierres_pendientes')), []);
+  assert.equal(envFolio.estadosNube.at(-1).estado, 'synced');
+
+  let setDocCalls = 0;
+  let getDocCalls = 0;
+  const envSinLoop = entornoSincronizacionBitacora({
+    folioInicial: 'FB1053',
+    setDocImpl: async () => {
+      setDocCalls++;
+      const err = new Error('Missing or insufficient permissions');
+      err.code = 'permission-denied';
+      throw err;
+    },
+    getDocFromServerImpl: async () => {
+      getDocCalls++;
+      return { exists: () => false, get: () => undefined };
+    }
+  });
+  const cierreError = { ...cierreFolio, id: 'cierre-4', payload: { ...cierreFolio.payload, folio: 'FB1053' } };
+  envSinLoop.localStorage.setItem('nom087_cierres_pendientes', JSON.stringify([cierreError]));
+  await envSinLoop.context.sincronizarCierresPendientes();
+  assert.equal(setDocCalls, 1);
+  assert.equal(getDocCalls, 1);
+  // Segundo disparo automático no repite setDoc ni getDoc (sin bucle infinito)
+  await envSinLoop.context.sincronizarCierresPendientes();
+  assert.equal(setDocCalls, 1);
+  assert.equal(getDocCalls, 1);
+  assert.equal(envSinLoop.estadosNube.at(-1).estado, 'error');
 });

@@ -2,14 +2,15 @@ import {
   getFirebaseConfig, initializeApp, getAuth, onAuthStateChanged,
   initializeFirestore, getFirestore, persistentLocalCache,
   persistentSingleTabManager, persistentMultipleTabManager, memoryLocalCache,
-  collection, doc, onSnapshot, query, setDoc, where
+  collection, doc, getDocFromServer, onSnapshot, query, setDoc, where
 } from './firebase-sdk.js?v=177';
 import {
   borrarRespaldoReporte, guardarRespaldoReporte, leerPerfil,
   listarRespaldosReportes, validarEspacio
 } from './controlSesion.js';
 import {
-  crearFirestoreResiliente, esperarConTimeout, inicializarProteccionIOS
+  crearFirestoreResiliente, esperarConTimeout, inicializarProteccionIOS,
+  limpiarErrorRespaldo, resolverPermisoDenegadoRespaldo, tieneErrorRespaldoParaUid
 } from './iosCompat.js';
 
 const button = document.getElementById('btnRegistrarEmergencia');
@@ -97,9 +98,31 @@ try {
         operador.value = localStorage.getItem('nombreOperadorActual')
           || localStorage.getItem('nom087_driverName') || localStorage.getItem('driverName') || perfil?.nombre || '';
       }
-      const pendientes = listarRespaldosReportes(localStorage, projectId, user.uid)
-        .filter((data) => data.report_type === 'emergencia');
-      pendientes.forEach((data) => observarReporte(data, user, undefined, undefined, true));
+      const pendientes = listarRespaldosReportes(localStorage, projectId, user.uid, {
+        incluirAnonimosProyecto: Boolean(user.isAnonymous)
+      }).filter((data) => data.report_type === 'emergencia');
+      for (const data of pendientes) {
+        if (tieneErrorRespaldoParaUid(localStorage, data.id, user.uid)) continue;
+        if (data.owner_uid !== user.uid && user.isAnonymous) {
+          if (globalThis.navigator?.onLine !== false) {
+            resolverPermisoDenegadoRespaldo({
+              ref: doc(db, 'bitacora_reports', data.id),
+              data,
+              user,
+              setDoc,
+              getDoc: getDocFromServer,
+              storage: localStorage
+            }).then((res) => {
+              if (res.recuperado) {
+                borrarRespaldoReporte(localStorage, projectId, data.owner_uid, data);
+                mostrarEstado(`Emergencia ${data.folio} confirmada por el servidor.`, 'bg-green-100 text-green-700');
+              }
+            }).catch((error) => console.warn('No se pudo recuperar respaldo anónimo de emergencia:', error));
+          }
+          continue;
+        }
+        observarReporte(data, user, undefined, undefined, true);
+      }
       mostrarEstado(pendientes.length
         ? `Hay ${pendientes.length} emergencia(s) pendiente(s). Para reintentar un respaldo, vuelve al menú.`
         : 'Sesión lista para registrar.', 'bg-blue-100 text-blue-700');
@@ -172,12 +195,37 @@ try {
       let pendiente;
       let errorLocal;
       const guardadoLocal = new Promise((resolve, reject) => { pendiente = resolve; errorLocal = reject; });
-      const escritura = setDoc(ref, data);
+      const uidOriginal = data.owner_uid;
+      const escritura = setDoc(ref, data).then(
+        () => {
+          limpiarErrorRespaldo(localStorage, data.id);
+          return { recuperado: false };
+        },
+        async (error) => {
+          if (error?.code === 'permission-denied') {
+            const res = await resolverPermisoDenegadoRespaldo({
+              ref,
+              data,
+              user,
+              setDoc,
+              getDoc: getDocFromServer,
+              storage: localStorage
+            });
+            if (res.recuperado) {
+              observadores.get(data.id)?.();
+              observadores.delete(data.id);
+              return { recuperado: true };
+            }
+            if (res.error) throw res.error;
+          }
+          throw error;
+        }
+      );
       observarReporte(data, user, pendiente, errorLocal);
 
       let errorEscritura = null;
       escritura.then(() => {
-        borrarRespaldoReporte(localStorage, projectId, user.uid, data);
+        borrarRespaldoReporte(localStorage, projectId, uidOriginal, data);
       }, (error) => {
         errorEscritura = error;
         console.error('No se pudo sincronizar la emergencia:', error);

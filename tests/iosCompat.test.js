@@ -11,8 +11,11 @@ import {
   esperarConTimeout,
   exportarCanvasAJpegSobreBlanco,
   formatoImagenDataUrl,
-  parseFechaSegura
+  guardarDocumentoConRecuperacionIOS,
+  parseFechaSegura,
+  tieneErrorRespaldoParaUid
 } from '../apptolva_bitacora/js/iosCompat.js';
+import { construirPayloadDescargaFirestore } from '../apptolva_bitacora/js/evaluacionDescarga.js';
 
 test('detecta iPhone, iPad, iPadOS, WebViews y modo standalone', () => {
   assert.equal(esDispositivoIOS({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' }), true);
@@ -147,7 +150,7 @@ test('crearFirestoreResiliente usa singleTab en iOS, multiTab en Android y fallb
 
 test('sw.js mantiene timeout, waitUntil y emite notificación silenciosa en iOS cuando push local no aplica', async () => {
   const swSource = readFileSync(new URL('../apptolva_bitacora/sw.js', import.meta.url), 'utf8');
-  assert.match(swSource, /const CACHE_VERSION = "v178";/);
+  assert.match(swSource, /const CACHE_VERSION = "v179";/);
   assert.match(swSource, /"\.\/js\/firebase-sdk\.js\?v=177"/);
   assert.match(swSource, /"\.\/js\/iosCompat\.js"/);
   assert.match(swSource, /new AbortController\(\)/);
@@ -582,4 +585,228 @@ test('Fases 3 y 4: viewer iOS sin iframe, compresión segura en emergencia, degr
     assert.match(content, /font-size:\s*16px\s*!important/, `${page} debe asegurar inputs 16px en iOS`);
     assert.match(content, /100dvh/, `${page} debe incluir fallback progresivo 100dvh`);
   }
+});
+
+test('emergencia.html comprimirImagen garantiza <= 560,000 caracteres bajando calidad y resolución, y limpia recursos', async () => {
+  const emergenciaHtml = readFileSync(new URL('../apptolva_bitacora/emergencia.html', import.meta.url), 'utf8');
+  const start = emergenciaHtml.indexOf('const MAX_FOTO_BASE64_CHARS');
+  const end = emergenciaHtml.indexOf('function onFallaFotoSeleccionada', start);
+  assert.ok(start >= 0 && end > start);
+
+  const intentos = [];
+  const revocadas = [];
+  const canvasCreados = [];
+
+  class FakeImage {
+    set src(val) {
+      this._src = val;
+      if (val) {
+        this.width = 4000;
+        this.height = 3000;
+        setImmediate(() => this.onload?.());
+      }
+    }
+    get src() { return this._src; }
+  }
+
+  const fakeDoc = {
+    createElement: () => {
+      const c = {
+        width: 0,
+        height: 0,
+        getContext: () => ({ drawImage() {} }),
+        toDataURL: (_mime, quality) => {
+          intentos.push({ width: c.width, height: c.height, quality });
+          // Fuerza a pasar por todas las calidades de 1280px y luego aceptar 960px con calidad 0.58
+          const chars = (c.width <= 960 && quality <= 0.58) ? 420000 : 580000;
+          return `data:image/jpeg;base64,${'A'.repeat(chars)}`;
+        }
+      };
+      canvasCreados.push(c);
+      return c;
+    }
+  };
+
+  const context = vm.createContext({
+    document: fakeDoc,
+    Image: FakeImage,
+    URL: {
+      createObjectURL: () => 'blob:foto-48mp',
+      revokeObjectURL: (u) => revocadas.push(u)
+    }
+  });
+  vm.runInContext(emergenciaHtml.slice(start, end), context);
+
+  const b64 = await context.comprimirImagen({ size: 8000000 });
+  assert.equal(b64.length, 420000);
+  assert.ok(b64.length <= 560000);
+  assert.deepEqual(revocadas, ['blob:foto-48mp']);
+  assert.equal(canvasCreados[0].width, 0);
+  assert.equal(canvasCreados[0].height, 0);
+  assert.ok(intentos.some((i) => i.width === 1280 && i.quality === 0.72));
+  assert.ok(intentos.some((i) => i.width === 960 && i.quality === 0.58));
+});
+
+test('guardarDocumentoConRecuperacionIOS omite lecturas en éxito y confirma vía getDoc ante permission-denied', async () => {
+  const crearStorage = () => {
+    const map = new Map();
+    return {
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => map.set(k, String(v)),
+      removeItem: (k) => map.delete(k)
+    };
+  };
+
+  // Camino feliz: cero llamadas a getDoc
+  let getDocCalls = 0;
+  const resOk = await guardarDocumentoConRecuperacionIOS({
+    ref: { id: 'chk-1' },
+    data: { id: 'chk-1', owner_uid: 'op-1', report_type: 'checklist' },
+    user: { uid: 'op-1', isAnonymous: false },
+    setDoc: async () => {},
+    getDoc: async () => { getDocCalls++; return { exists: () => false }; },
+    storage: crearStorage()
+  });
+  assert.equal(resOk.estado, 'synced');
+  assert.equal(getDocCalls, 0);
+
+  // permission-denied pero getDoc confirma existencia del mismo checklist -> already-synced
+  let getDocPermCalls = 0;
+  const resConfirmado = await guardarDocumentoConRecuperacionIOS({
+    ref: { id: 'chk-2' },
+    data: { id: 'chk-2', owner_uid: 'op-1', report_type: 'checklist' },
+    user: { uid: 'op-1', isAnonymous: false },
+    setDoc: async () => { throw Object.assign(new Error('denied'), { code: 'permission-denied' }); },
+    getDoc: async () => {
+      getDocPermCalls++;
+      return {
+        id: 'chk-2',
+        exists: () => true,
+        metadata: { fromCache: false },
+        data: () => ({ id: 'chk-2', report_type: 'checklist', owner_uid: 'op-1' })
+      };
+    },
+    storage: crearStorage()
+  });
+  assert.equal(resConfirmado.estado, 'already-synced');
+  assert.equal(resConfirmado.yaExistiaEnServidor, true);
+  assert.equal(getDocPermCalls, 1);
+
+  // Recuperación única de owner_uid para sesión anónima regenerada cuando no existe en servidor
+  const escritos = [];
+  const storageAnon = crearStorage();
+  const resAnon = await guardarDocumentoConRecuperacionIOS({
+    ref: { id: 'emg-1' },
+    data: { id: 'emg-1', owner_uid: 'anon-viejo', report_type: 'emergencia' },
+    user: { uid: 'anon-nuevo', isAnonymous: true },
+    setDoc: async (_ref, d) => {
+      escritos.push(d.owner_uid);
+      if (d.owner_uid === 'anon-viejo') {
+        throw Object.assign(new Error('denied'), { code: 'permission-denied' });
+      }
+    },
+    getDoc: async () => { throw Object.assign(new Error('denied'), { code: 'permission-denied' }); },
+    storage: storageAnon
+  });
+  assert.equal(resAnon.estado, 'synced');
+  assert.equal(resAnon.ownerActualizado, true);
+  assert.deepEqual(escritos, ['anon-viejo', 'anon-nuevo']);
+
+  // Si falla también el reintento único, marca error y NO cicla automáticamente; nunca reasigna owner_uid a cuenta con correo
+  let intentosLoop = 0;
+  let getDocLoop = 0;
+  const storageLoop = crearStorage();
+  await assert.rejects(
+    guardarDocumentoConRecuperacionIOS({
+      ref: { id: 'emg-2' },
+      data: { id: 'emg-2', owner_uid: 'anon-viejo', report_type: 'emergencia' },
+      user: { uid: 'anon-nuevo', isAnonymous: true },
+      setDoc: async () => {
+        intentosLoop++;
+        throw Object.assign(new Error('denied'), { code: 'permission-denied' });
+      },
+      getDoc: async () => { getDocLoop++; return { exists: () => false }; },
+      storage: storageLoop
+    }),
+    { code: 'permission-denied' }
+  );
+  assert.equal(intentosLoop, 2); // 1 intento original + 1 recuperación anónima única
+  assert.equal(getDocLoop, 1);
+  assert.equal(tieneErrorRespaldoParaUid(storageLoop, 'emg-2', 'anon-nuevo'), true);
+
+  await assert.rejects(
+    guardarDocumentoConRecuperacionIOS({
+      ref: { id: 'emg-2' },
+      data: { id: 'emg-2', owner_uid: 'anon-viejo', report_type: 'emergencia' },
+      user: { uid: 'anon-nuevo', isAnonymous: true },
+      setDoc: async () => { intentosLoop++; },
+      getDoc: async () => { getDocLoop++; return { exists: () => false }; },
+      storage: storageLoop,
+      forzarReintento: false
+    }),
+    (err) => err.code === 'permission-denied' && err.yaMarcadoError === true
+  );
+  assert.equal(intentosLoop, 2);
+  assert.equal(getDocLoop, 1);
+
+  const escritosEmail = [];
+  await assert.rejects(
+    guardarDocumentoConRecuperacionIOS({
+      ref: { id: 'chk-3' },
+      data: { id: 'chk-3', owner_uid: 'otro-uid', report_type: 'checklist' },
+      user: { uid: 'op-email', isAnonymous: false },
+      setDoc: async (_r, d) => {
+        escritosEmail.push(d.owner_uid);
+        throw Object.assign(new Error('denied'), { code: 'permission-denied' });
+      },
+      getDoc: async () => ({ exists: () => false }),
+      storage: crearStorage()
+    }),
+    { code: 'permission-denied' }
+  );
+  assert.deepEqual(escritosEmail, ['otro-uid']);
+});
+
+test('evaluaciones.html normaliza siempre evaluadorEmail en minúsculas y exige correo autenticado', async () => {
+  const evaluacionesHtml = readFileSync(new URL('../apptolva_bitacora/evaluaciones.html', import.meta.url), 'utf8');
+  const start = evaluacionesHtml.indexOf('window.guardarDescargaFirebase = async function(evalData)');
+  const end = evaluacionesHtml.indexOf('</script>', start);
+  assert.ok(start >= 0 && end > start);
+
+  const guardados = [];
+  const context = vm.createContext({
+    window: {},
+    db: {},
+    auth: { currentUser: { email: '  Master.Uno@AppTolva.COM  ', displayName: 'Master Uno' } },
+    currentEvaluatorEmail: 'otro@apptolva.com',
+    currentEvaluatorName: 'Master Uno',
+    getEvaluatorName: () => 'Master Uno',
+    construirPayloadDescargaFirestore,
+    doc: (_db, col, id) => ({ col, id }),
+    setDoc: async (ref, data) => { guardados.push({ ref, data }); },
+    crypto: { randomUUID: () => '12345678-1234-4000-8000-123456789012' },
+    console: { log() {}, error() {} }
+  });
+  vm.runInContext(evaluacionesHtml.slice(start, end), context);
+
+  const res = await context.window.guardarDescargaFirebase({
+    folio: 'DESC-NORM-1',
+    operador: 'OP 1',
+    fecha: '2026-12-13',
+    granja: 'G1',
+    economico: '14120',
+    calificacion: 90,
+    resultado: 'APTO (APROBADO)',
+    observaciones: 'OK',
+    respuestas: { s1_1: 'SI' }
+  });
+  assert.equal(res.payload.evaluadorEmail, 'master.uno@apptolva.com');
+  assert.equal(guardados[0].data.evaluadorEmail, 'master.uno@apptolva.com');
+
+  context.auth.currentUser.email = '';
+  context.currentEvaluatorEmail = '';
+  await assert.rejects(
+    context.window.guardarDescargaFirebase({ folio: 'DESC-ERR' }),
+    /correo del evaluador/
+  );
 });
