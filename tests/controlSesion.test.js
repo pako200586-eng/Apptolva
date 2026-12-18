@@ -600,7 +600,7 @@ test('index.html, bitacora_master.html y admin.html aplican sync silencioso 24h,
   assert.match(bitacoraHtml, /const LICENSE_EXP_WARNING_DAYS = 30;/);
   assert.match(bitacoraHtml, /window\.aplicarPerfilOperadorBitacora/);
   assert.match(bitacoraHtml, /window\.persistirLicenciaOperadorBitacora/);
-  assert.match(bitacoraHtml, /vigencia_licencia:\s*payload\.vigenciaLicencia/);
+  assert.match(bitacoraHtml, /vigencia_licencia:\s*String\(payload\.vigenciaLicencia \|\| payload\.licenseExp \|\| ""\)\.slice\(0, 40\)/);
 
   const adminHtml = readFileSync(new URL('../apptolva_bitacora/admin.html', import.meta.url), 'utf8');
   assert.match(adminHtml, /id="btn-vista-licencias"/);

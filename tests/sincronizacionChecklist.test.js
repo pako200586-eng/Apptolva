@@ -335,18 +335,24 @@ test('sincronizarCierresPendientes conserva el cierre si permission-denied no co
   assert.equal(env.estadosNube.at(-1).estado, 'error');
 });
 
-test('sincronizarCierresPendientes confirma por folio_definitivo y evita bucle tras permission-denied sin confirmación', async () => {
+test('sincronizarCierresPendientes no confirma por folio_definitivo si turnoCerrado es false, evita bucle automático y permite reintento manual', async () => {
+  let setDocCalls = 0;
+  let getDocCalls = 0;
   const envFolio = entornoSincronizacionBitacora({
     folioInicial: 'FB1052',
     setDocImpl: async () => {
+      setDocCalls++;
       const err = new Error('Missing or insufficient permissions');
       err.code = 'permission-denied';
       throw err;
     },
-    getDocFromServerImpl: async () => ({
-      exists: () => true,
-      get: (campo) => ({ owner_uid: 'uid-op-1', report_type: 'bitacora', turnoCerrado: false, folio_definitivo: 'NOM-000123' }[campo])
-    })
+    getDocFromServerImpl: async () => {
+      getDocCalls++;
+      return {
+        exists: () => true,
+        get: (campo) => ({ owner_uid: 'uid-op-1', report_type: 'bitacora', turnoCerrado: false, folio_definitivo: 'NOM-000123' }[campo])
+      };
+    }
   });
   const cierreFolio = {
     id: 'cierre-3',
@@ -362,32 +368,110 @@ test('sincronizarCierresPendientes confirma por folio_definitivo y evita bucle t
   };
   envFolio.localStorage.setItem('nom087_cierres_pendientes', JSON.stringify([cierreFolio]));
   await envFolio.context.sincronizarCierresPendientes();
-  assert.deepEqual(JSON.parse(envFolio.localStorage.getItem('nom087_cierres_pendientes')), []);
-  assert.equal(envFolio.estadosNube.at(-1).estado, 'synced');
+  assert.equal(JSON.parse(envFolio.localStorage.getItem('nom087_cierres_pendientes')).length, 1);
+  assert.equal(envFolio.estadosNube.at(-1).estado, 'error');
+  assert.equal(setDocCalls, 1);
+  assert.equal(getDocCalls, 1);
 
-  let setDocCalls = 0;
-  let getDocCalls = 0;
-  const envSinLoop = entornoSincronizacionBitacora({
-    folioInicial: 'FB1053',
+  // Segundo disparo automático no repite setDoc ni getDoc (sin bucle infinito)
+  await envFolio.context.sincronizarCierresPendientes();
+  assert.equal(setDocCalls, 1);
+  assert.equal(getDocCalls, 1);
+  assert.equal(envFolio.estadosNube.at(-1).estado, 'error');
+
+  // Reintento manual sí vuelve a intentar contra Firestore
+  await envFolio.context.sincronizarCierresPendientes({ forzarManual: true });
+  assert.equal(setDocCalls, 2);
+  assert.equal(getDocCalls, 2);
+  assert.equal(envFolio.estadosNube.at(-1).estado, 'error');
+});
+
+test('guardarBitacoraEnFirestore observa el folio después de setDoc, no observa si falla y sanitiza datos', async () => {
+  const secuencia = [];
+  let ultimoData = null;
+  const envOk = entornoSincronizacionBitacora({
+    folioInicial: 'FB2001',
+    setDocImpl: async (_ref, data) => {
+      secuencia.push('setDoc');
+      ultimoData = data;
+    }
+  });
+  envOk.context.observadorFolio.observar = (id, ref) => {
+    secuencia.push('observar');
+    envOk.observados.push({ id, ref });
+  };
+
+  await envOk.context.window.guardarBitacoraEnFirestore({
+    folio: 'FB2001',
+    employeeNumber: '221948',
+    unitId: 'U'.repeat(150),
+    license: 'L'.repeat(150),
+    puntosIntermedios: 'P'.repeat(2500),
+    horaSalida: 'H'.repeat(80),
+    horaLlegada: 'L'.repeat(80),
+    vigenciaLicencia: 'V'.repeat(80),
+    shiftStartHour: Number.NaN,
+    logs: []
+  });
+
+  assert.deepEqual(secuencia, ['setDoc', 'observar']);
+  assert.equal(ultimoData.shift_start_hour, 0);
+  assert.equal(ultimoData.unit_id.length, 100);
+  assert.equal(ultimoData.license.length, 100);
+  assert.equal(ultimoData.puntos_intermedios.length, 2000);
+  assert.equal(ultimoData.hora_salida.length, 40);
+  assert.equal(ultimoData.hora_llegada.length, 40);
+  assert.equal(ultimoData.vigencia_licencia.length, 40);
+
+  // Si setDoc falla, no se debe llamar a observadorFolio.observar
+  const envFail = entornoSincronizacionBitacora({
+    folioInicial: 'FB2002',
     setDocImpl: async () => {
-      setDocCalls++;
       const err = new Error('Missing or insufficient permissions');
       err.code = 'permission-denied';
       throw err;
-    },
-    getDocFromServerImpl: async () => {
-      getDocCalls++;
-      return { exists: () => false, get: () => undefined };
     }
   });
-  const cierreError = { ...cierreFolio, id: 'cierre-4', payload: { ...cierreFolio.payload, folio: 'FB1053' } };
-  envSinLoop.localStorage.setItem('nom087_cierres_pendientes', JSON.stringify([cierreError]));
-  await envSinLoop.context.sincronizarCierresPendientes();
-  assert.equal(setDocCalls, 1);
-  assert.equal(getDocCalls, 1);
-  // Segundo disparo automático no repite setDoc ni getDoc (sin bucle infinito)
-  await envSinLoop.context.sincronizarCierresPendientes();
-  assert.equal(setDocCalls, 1);
-  assert.equal(getDocCalls, 1);
-  assert.equal(envSinLoop.estadosNube.at(-1).estado, 'error');
+  await assert.rejects(
+    envFail.context.window.guardarBitacoraEnFirestore({
+      folio: 'FB2002',
+      employeeNumber: '221948',
+      unitId: '14120',
+      license: 'LIC-1',
+      shiftStartHour: 8,
+      logs: []
+    }),
+    { code: 'permission-denied' }
+  );
+  assert.equal(envFail.observados.length, 0);
+});
+
+test('sincronizarSilencioso reenvía forzarReintento en modo manual y muestra el código real de Firestore', async () => {
+  const llamadas = [];
+  const estados = [];
+  const context = vm.createContext({
+    navigator: { onLine: true },
+    console: { error() {} },
+    buildBitacoraPayload: () => ({ folio: 'FB3018', employeeNumber: '221948' }),
+    setCloudStatus: (estado, detalle = '') => estados.push({ estado, detalle }),
+    window: {
+      guardarBitacoraEnFirestore: async (payload, opciones) => {
+        llamadas.push({ payload, opciones });
+        const err = new Error('Missing or insufficient permissions');
+        err.code = 'permission-denied';
+        throw err;
+      }
+    }
+  });
+  vm.runInContext(
+    extract(bitacora, '        function formatearErrorFirestore(', '        function setCloudStatus(') +
+    extract(bitacora, '        async function sincronizarSilencioso(', '        // Cola local de cierres de turno:'),
+    context
+  );
+
+  await context.sincronizarSilencioso({ forzarManual: true });
+  assert.equal(llamadas.length, 1);
+  assert.equal(llamadas[0].opciones?.forzarReintento, true);
+  assert.equal(estados.at(-1).estado, 'error');
+  assert.match(estados.at(-1).detalle, /\[permission-denied\]/);
 });

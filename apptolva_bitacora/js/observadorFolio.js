@@ -27,7 +27,7 @@ export function crearObservadorFolio({ escuchar, mostrar, informarError }) {
       if (actual !== observacion) return;
       detener();
       informarError(error);
-      mostrar("error");
+      mostrar("error", error);
     });
     observacion.desuscribir = desuscribir;
     if (actual !== observacion) desuscribir();

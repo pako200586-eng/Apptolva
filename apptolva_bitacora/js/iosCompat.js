@@ -515,7 +515,7 @@ export function estaReporteConfirmadoEnServidor(snap, data = {}, user = null) {
   if (tipoEsperado === 'bitacora') {
     const ownerServidor = leerCampoSnap(snap, 'owner_uid');
     if (user?.uid && ownerServidor && ownerServidor !== user.uid) return false;
-    return leerCampoSnap(snap, 'turnoCerrado') === true || Boolean(leerCampoSnap(snap, 'folio_definitivo'));
+    return leerCampoSnap(snap, 'turnoCerrado') === true;
   }
 
   const idServidor = leerCampoSnap(snap, 'id') || snap.id || data?.id;

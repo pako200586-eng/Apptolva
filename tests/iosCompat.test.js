@@ -9,6 +9,7 @@ import {
   esModoStandalone,
   esNavegadorEmbebido,
   esperarConTimeout,
+  estaReporteConfirmadoEnServidor,
   exportarCanvasAJpegSobreBlanco,
   formatoImagenDataUrl,
   guardarDocumentoConRecuperacionIOS,
@@ -150,7 +151,7 @@ test('crearFirestoreResiliente usa singleTab en iOS, multiTab en Android y fallb
 
 test('sw.js mantiene timeout, waitUntil y emite notificación silenciosa en iOS cuando push local no aplica', async () => {
   const swSource = readFileSync(new URL('../apptolva_bitacora/sw.js', import.meta.url), 'utf8');
-  assert.match(swSource, /const CACHE_VERSION = "v179";/);
+  assert.match(swSource, /const CACHE_VERSION = "v180";/);
   assert.match(swSource, /"\.\/js\/firebase-sdk\.js\?v=177"/);
   assert.match(swSource, /"\.\/js\/iosCompat\.js"/);
   assert.match(swSource, /new AbortController\(\)/);
@@ -809,4 +810,25 @@ test('evaluaciones.html normaliza siempre evaluadorEmail en minúsculas y exige 
     context.window.guardarDescargaFirebase({ folio: 'DESC-ERR' }),
     /correo del evaluador/
   );
+});
+
+test('estaReporteConfirmadoEnServidor para bitacora solo confirma turnoCerrado === true y no folio_definitivo solo', () => {
+  const data = { id: 'bit-1', owner_uid: 'op-1', report_type: 'bitacora' };
+  const user = { uid: 'op-1' };
+
+  const snapConSoloFolio = {
+    id: 'bit-1',
+    exists: () => true,
+    metadata: { fromCache: false },
+    data: () => ({ id: 'bit-1', owner_uid: 'op-1', report_type: 'bitacora', turnoCerrado: false, folio_definitivo: 'NOM-000123' })
+  };
+  assert.equal(estaReporteConfirmadoEnServidor(snapConSoloFolio, data, user), false);
+
+  const snapCerrada = {
+    id: 'bit-1',
+    exists: () => true,
+    metadata: { fromCache: false },
+    data: () => ({ id: 'bit-1', owner_uid: 'op-1', report_type: 'bitacora', turnoCerrado: true, folio_definitivo: 'NOM-000123' })
+  };
+  assert.equal(estaReporteConfirmadoEnServidor(snapCerrada, data, user), true);
 });

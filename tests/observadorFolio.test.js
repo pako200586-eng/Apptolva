@@ -60,9 +60,10 @@ test('informa errores y permite reintentar', () => {
     informarError: () => { errores++; }
   });
   observador.observar('uno', {});
-  fallo(new Error('sin permisos'));
+  const err = Object.assign(new Error('sin permisos'), { code: 'permission-denied' });
+  fallo(err);
   observador.observar('uno', {});
   assert.equal(errores, 1);
   assert.equal(cancelaciones, 1);
-  assert.deepEqual(estados, [['pendiente'], ['error'], ['pendiente']]);
+  assert.deepEqual(estados, [['pendiente'], ['error', err], ['pendiente']]);
 });

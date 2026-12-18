@@ -1115,7 +1115,7 @@ test('categoría A normaliza fecha_apertura y created_at en DD/MM/YYYY y Firesto
   assert.match(adminHtml, /importarCierresOT\.fechaAperturaDeOrden\(orden\)/);
 });
 
-test('todos los métodos y propiedades de importarCierresOT usados en admin.html existen en importarCierresOT.js y sw.js usa v179 network-first', () => {
+test('todos los métodos y propiedades de importarCierresOT usados en admin.html existen en importarCierresOT.js y sw.js usa v180 network-first', () => {
   const adminHtml = readFileSync(new URL('../apptolva_bitacora/admin.html', import.meta.url), 'utf8');
   const swJs = readFileSync(new URL('../apptolva_bitacora/sw.js', import.meta.url), 'utf8');
 
@@ -1147,7 +1147,7 @@ test('todos los métodos y propiedades de importarCierresOT usados en admin.html
   assert.match(iosCompatJs, /nav\.serviceWorker\.register\(swUrl\)/);
   assert.match(iosCompatJs, /reg\?\.update\?\.\(\)/);
 
-  assert.match(swJs, /const CACHE_VERSION = "v179";/);
+  assert.match(swJs, /const CACHE_VERSION = "v180";/);
   assert.match(swJs, /ignoreSearch:\s*!url\.search/);
   assert.match(swJs, /event\.request\.destination === "script"/);
   assert.match(swJs, /networkFirstRequest\(event\.request\)/);

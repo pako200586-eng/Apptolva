@@ -913,6 +913,37 @@
             }
         };
 
+        function formatearErrorFirestore(error, contexto = "sincronizar") {
+            const msg = String(error?.message || "").trim();
+            if (msg === "Selecciona al operador del catálogo oficial antes de sincronizar la bitácora.") {
+                return msg;
+            }
+            const code = String(error?.code || "").trim();
+            if (contexto === "sincronizar") {
+                if (code === "permission-denied" && error?.yaMarcadoError === true) {
+                    return "Sincronización pausada por rechazo previo [permission-denied]. Pulsa «Reintentar sincronización» para volver a intentar.";
+                }
+                if (code === "permission-denied") {
+                    return "Sin permisos en Firestore [permission-denied]. Verifica tu sesión o número de empleado y vuelve a intentar.";
+                }
+                if (code === "invalid-argument") {
+                    return "Datos rechazados por Firestore [invalid-argument]. Revisa los campos capturados y vuelve a intentar.";
+                }
+                if (code === "resource-exhausted") {
+                    return "Cuota de Firebase agotada [resource-exhausted]. La bitácora sigue guardada en este dispositivo.";
+                }
+                if (code === "unavailable" || code === "deadline-exceeded") {
+                    return `Nube temporalmente no disponible [${code}]. La bitácora sigue guardada en este dispositivo.`;
+                }
+                const etiqueta = code || "error";
+                const extracto = msg ? ` ${msg.slice(0, 120)}` : "";
+                return `No se pudo sincronizar con la nube [${etiqueta}].${extracto} La bitácora sigue guardada en este dispositivo.`;
+            }
+            const etiqueta = code || "error";
+            return `Error en operación [${etiqueta}]${msg ? `: ${msg.slice(0, 120)}` : "."}`;
+        }
+        window.formatearErrorFirestore = formatearErrorFirestore;
+
         function setCloudStatus(estado, detalle = "") {
             const icon = document.getElementById('cloudIcon');
             const text = document.getElementById('cloudText');
@@ -952,7 +983,7 @@
             debounceTimer = setTimeout(sincronizarSilencioso, 2000);
         }
 
-        async function sincronizarSilencioso() {
+        async function sincronizarSilencioso({ forzarManual = false } = {}) {
             if (!navigator.onLine) {
                 setCloudStatus("offline");
                 return;
@@ -964,13 +995,11 @@
             try {
                 setCloudStatus("syncing");
                 const payload = buildBitacoraPayload();
-                await window.guardarBitacoraEnFirestore(payload);
+                await window.guardarBitacoraEnFirestore(payload, { forzarReintento: Boolean(forzarManual) });
                 setCloudStatus("synced");
             } catch (e) {
                 console.error("No se pudo sincronizar la bitácora:", e);
-                const detalle = e?.message === "Selecciona al operador del catálogo oficial antes de sincronizar la bitácora."
-                    ? e.message
-                    : "";
+                const detalle = formatearErrorFirestore(e, "sincronizar");
                 setCloudStatus(navigator.onLine ? "error" : "offline", detalle);
             }
         }
@@ -1010,11 +1039,13 @@
 
             sincronizandoCierres = true;
             let huboError = false;
+            let ultimoError = null;
             try {
                 for (const cierre of pendientes) {
                     if (!navigator.onLine) break;
                     if (cierre.errorPermiso === true && !forzarManual) {
                         huboError = true;
+                        ultimoError = { code: "permission-denied", message: cierre.ultimoError || "", yaMarcadoError: true };
                         continue;
                     }
                     try {
@@ -1022,6 +1053,7 @@
                         guardarCierresPendientes(leerCierresPendientes().filter(c => c.id !== cierre.id));
                     } catch (error) {
                         huboError = true;
+                        ultimoError = error;
                         if (error?.code === 'permission-denied') {
                             const actual = leerCierresPendientes().map((c) => (
                                 c.id === cierre.id
@@ -1035,7 +1067,10 @@
                 }
                 const restantes = leerCierresPendientes().length;
                 if (huboError) {
-                    setCloudStatus(navigator.onLine ? "error" : "offline");
+                    const detalle = typeof formatearErrorFirestore === "function"
+                        ? formatearErrorFirestore(ultimoError, "sincronizar")
+                        : "";
+                    setCloudStatus(navigator.onLine ? "error" : "offline", detalle);
                 } else {
                     setCloudStatus(restantes ? "offline" : "synced");
                 }
@@ -1050,9 +1085,9 @@
             }
         }
 
-        document.getElementById('reintentarCierres').addEventListener('click', () => {
-            sincronizarSilencioso();
-            sincronizarCierresPendientes({ forzarManual: true });
+        document.getElementById('reintentarCierres').addEventListener('click', async () => {
+            await sincronizarSilencioso({ forzarManual: true });
+            await sincronizarCierresPendientes({ forzarManual: true });
         });
 
         // Reinicia el periodo sin recargar la página y protege contra re-escritura accidental en pagehide
@@ -2329,7 +2364,7 @@
                     '<span style="color:#F28B00;font-weight:bold">⏳ Sincronizando con Firebase…</span>';
                 document.getElementById('qrModal').classList.remove('hidden');
 
-                const syncResult = await window.guardarBitacoraEnFirestore(payload);
+                const syncResult = await window.guardarBitacoraEnFirestore(payload, { forzarReintento: true });
                 const viewerUrl = syncResult.url;
 
                 document.getElementById('qrcode').innerHTML = "";
@@ -2465,11 +2500,12 @@
             const estadoFolio = document.getElementById("folioNubeEstado");
             const observadorFolio = crearObservadorFolio({
                 escuchar: onSnapshot,
-                mostrar: (estado, folio) => {
+                mostrar: (estado, detalle) => {
                     if (estado === "asignado") {
-                        estadoFolio.textContent = `Folio de conciliación en nube: ${folio}`;
+                        estadoFolio.textContent = `Folio de conciliación en nube: ${detalle}`;
                     } else if (estado === "error") {
-                        estadoFolio.textContent = "No se pudo consultar el folio de conciliación. Se reintentará al sincronizar.";
+                        const codigo = detalle?.code ? ` [${detalle.code}]` : "";
+                        estadoFolio.textContent = `No se pudo consultar el folio de conciliación${codigo}. Se reintentará al sincronizar.`;
                     } else {
                         estadoFolio.textContent = "Folio de conciliación pendiente en la nube.";
                     }
@@ -2583,29 +2619,25 @@
 
                 const ahoraIso = new Date().toISOString();
                 const reportRef = doc(db, "bitacora_reports", reportId);
-                const folioEnPantalla = document.getElementById("folio")?.value.trim() || "";
-                if (folioEnPantalla === folioOriginal || (payload.folio && folioEnPantalla === payload.folio)) {
-                    observadorFolio.observar(reportId, reportRef);
-                }
                 const serverCreatedKey = `nom087_server_created_${reportId}`;
                 const data = {
                     id: reportId,
                     owner_uid: ownerUid,
                     turnoCerrado: payload.turnoCerrado === true,
                     auditoria: Array.isArray(payload.auditoria) ? payload.auditoria : [],
-                    folio: payload.folio || "",
-                    folio_provisional: esFolioProvisional(folioOriginal) ? folioOriginal : "",
+                    folio: String(payload.folio || "").slice(0, 128),
+                    folio_provisional: esFolioProvisional(folioOriginal) ? String(folioOriginal).slice(0, 128) : "",
                     report_type: "bitacora",
-                    unit_id: payload.unitId || "",
-                    driver_name: payload.driverName || "",
-                    employee_number: payload.employeeNumber || "",
-                    license: payload.license || payload.licencia || "",
-                    vigencia_licencia: payload.vigenciaLicencia || payload.licenseExp || "",
+                    unit_id: String(payload.unitId || "").slice(0, 100),
+                    driver_name: String(payload.driverName || "").slice(0, 200),
+                    employee_number: String(payload.employeeNumber || "").slice(0, 40),
+                    license: String(payload.license || payload.licencia || "").slice(0, 100),
+                    vigencia_licencia: String(payload.vigenciaLicencia || payload.licenseExp || "").slice(0, 40),
                     empresa: "BACHOCO",
-                    puntos_intermedios: payload.puntosIntermedios || "",
-                    hora_salida: payload.horaSalida || "",
-                    hora_llegada: payload.horaLlegada || "",
-                    shift_start_hour: payload.shiftStartHour,
+                    puntos_intermedios: String(payload.puntosIntermedios || "").slice(0, 2000),
+                    hora_salida: String(payload.horaSalida || "").slice(0, 40),
+                    hora_llegada: String(payload.horaLlegada || "").slice(0, 40),
+                    shift_start_hour: Number.isFinite(Number(payload.shiftStartHour)) ? Number(payload.shiftStartHour) : 0,
                     priority: "baja",
                     sync_status: "sincronizado",
                     payload,
@@ -2628,6 +2660,10 @@
                     forzarReintento: Boolean(opciones?.forzarReintento)
                 });
                 localStorage.setItem(serverCreatedKey, "1");
+                const folioEnPantalla = document.getElementById("folio")?.value.trim() || "";
+                if (folioEnPantalla === folioOriginal || (payload.folio && folioEnPantalla === payload.folio)) {
+                    observadorFolio.observar(reportId, reportRef);
+                }
                 return {
                     id: reportId,
                     url: new URL(`./viewer.html?id=${reportId}`, window.location.href).href,
@@ -2869,7 +2905,7 @@
                     const resuelto = localStorage.getItem('nom087_folio_map_' + actual) || actual;
                     const key = encodeURIComponent(resuelto);
                     const reportId = localStorage.getItem(`nom087_firestore_report_${key}`);
-                    if (reportId && localStorage.getItem(`nom087_firestore_owner_${key}`) === user.uid) {
+                    if (reportId && localStorage.getItem(`nom087_firestore_owner_${key}`) === user.uid && localStorage.getItem(`nom087_server_created_${reportId}`) === "1") {
                         observadorFolio.observar(reportId, doc(db, "bitacora_reports", reportId));
                     }
                 }

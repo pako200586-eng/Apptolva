@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v179"; // Incremento de versión para forzar actualización y compatibilidad iOS
+const CACHE_VERSION = "v180"; // Incremento de versión para forzar actualización y compatibilidad iOS
 const CACHE_NAME = `apptolva-cache-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `apptolva-runtime-${CACHE_VERSION}`;
 
